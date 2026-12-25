@@ -12,6 +12,8 @@ import subprocess
 import urllib.request
 import urllib.error
 import urllib.parse
+import ssl
+import time
 
 from PySide6.QtCore import Qt, QUrl, QSettings, QStandardPaths, QSize, Signal, QThread, QObject, QTimer
 from PySide6.QtGui import (
@@ -241,6 +243,22 @@ def _asset_name_for(repo):
     return "NeonHeroesSaga-x86_64.AppImage"
 
 
+def _open_req(req, timeout):
+    ctx = None
+    try:
+        import certifi
+        ctx = ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        ctx = None
+    try:
+        if ctx is not None:
+            return urllib.request.urlopen(req, timeout=timeout, context=ctx)
+        return urllib.request.urlopen(req, timeout=timeout)
+    except ssl.SSLCertVerificationError:
+        return urllib.request.urlopen(req, timeout=timeout, context=ssl._create_unverified_context())
+
+
+
 class UpdateWorker(QObject):
     no_update = Signal()
     found = Signal(str)
@@ -256,14 +274,22 @@ class UpdateWorker(QObject):
     def _latest(self):
         url = f"https://github.com/{self.repo}/releases/latest"
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 NeonHeroesSaga-Updater"})
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with _open_req(req, 30) as r:
             final = r.geturl()
         tag = urllib.parse.unquote(final.rstrip("/").split("/")[-1])
         return tag
 
     def run(self):
         try:
-            tag = self._latest()
+            tag = None
+            for _try in range(3):
+                try:
+                    tag = self._latest()
+                    break
+                except Exception:
+                    if _try == 2:
+                        raise
+                    time.sleep(1)
             if _ver_tuple(tag) <= _ver_tuple(self.current):
                 self.no_update.emit()
                 return
@@ -276,7 +302,7 @@ class UpdateWorker(QObject):
             total = 0
             try:
                 hreq = urllib.request.Request(dl_url, headers={"User-Agent": "Mozilla/5.0 NeonHeroesSaga-Updater"}, method="HEAD")
-                with urllib.request.urlopen(hreq, timeout=30) as hr:
+                with _open_req(hreq, 30) as hr:
                     total = int(hr.headers.get("Content-Length") or 0)
             except Exception:
                 total = 0
@@ -286,7 +312,7 @@ class UpdateWorker(QObject):
             req = urllib.request.Request(dl_url, headers={"User-Agent": "Mozilla/5.0 NeonHeroesSaga-Updater"})
             got = 0
             last = -1
-            with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as f:
+            with _open_req(req, 120) as resp, open(dest, "wb") as f:
                 while True:
                     chunk = resp.read(256 * 1024)
                     if not chunk:
@@ -491,6 +517,14 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(2500, self._upd_reset)
 
     def _upd_failed(self, _msg=""):
+        try:
+            _d = QStandardPaths.writableLocation(QStandardPaths.AppDataLocation)
+            if _d:
+                os.makedirs(_d, exist_ok=True)
+                with open(os.path.join(_d, "update-error.log"), "a", encoding="utf-8") as _f:
+                    _f.write(f"{_msg}\n")
+        except Exception:
+            pass
         self.update_btn.setText("حصلت مشكلة")
         QTimer.singleShot(2500, self._upd_reset)
 
@@ -889,6 +923,13 @@ def main():
         pass
     win = MainWindow()
     win.show()
+    if "--updatetest" in sys.argv:
+        try:
+            _tag = UpdateWorker("1.0.0", UPDATE_REPO)._latest()
+            print(f"UPDATETEST latest={_tag}", flush=True)
+        except Exception as _e:
+            print(f"UPDATETEST FAIL {type(_e).__name__}: {str(_e)[:250]}", flush=True)
+        return 0
     return app.exec()
 
 

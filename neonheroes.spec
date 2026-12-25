@@ -15,11 +15,14 @@ datas = [
     ('assets/worlds', 'assets/worlds'),
     ('VERSION', '.'),
 ]
+from PyInstaller.utils.hooks import collect_data_files
+datas += collect_data_files('certifi')
 hiddenimports = [
     'PySide6.QtWebEngineWidgets',
     'PySide6.QtWebEngineCore',
     'PySide6.QtSvg',
     'PySide6.QtNetwork',
+    'certifi',
 ]
 a = Analysis(['main.py'], pathex=[], binaries=[], datas=datas, hiddenimports=hiddenimports,
     hookspath=[], hooksconfig={}, runtime_hooks=[], excludes=[], noarchive=False, optimize=0)
