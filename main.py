@@ -272,7 +272,7 @@ class UpdateWorker(QObject):
         self.repo = repo
 
     def _latest(self):
-        url = f"https://github.com/{self.repo}/releases/latest"
+        url = f"https://github.com/{self.repo}/releases/latest?t={int(time.time())}"
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 NeonHeroesSaga-Updater"})
         with _open_req(req, 30) as r:
             final = r.geturl()
