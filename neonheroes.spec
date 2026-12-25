@@ -8,7 +8,10 @@ datas += [
     ('assets/play.svg', 'assets'), ('assets/back.svg', 'assets'),
     ('assets/reload.svg', 'assets'), ('assets/expand.svg', 'assets'),
     ('assets/facebook.svg', 'assets'), ('assets/telegram.svg', 'assets'),
-    ('VERSION', '.'), ('BUILD_STAMP', '.'),
+    ('assets/sun.svg', 'assets'), ('assets/moon.svg', 'assets'),
+    ('assets/fonts', 'assets/fonts'),
+    ('assets/worlds', 'assets/worlds'),
+    ('VERSION', '.'),
 ]
 a = Analysis(['main.py'], pathex=[], binaries=binaries, datas=datas, hiddenimports=hiddenimports,
     hookspath=[], hooksconfig={}, runtime_hooks=[], excludes=[], noarchive=False, optimize=0)

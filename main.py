@@ -1,23 +1,18 @@
 # -*- coding: utf-8 -*-
 """
-Neon Heroes Saga — ملحمة أبطال النيون
-Native PySide6 (Qt) launcher for the game (single-file HTML build in www/).
-
-Interface: 100% native PySide6/Qt widgets (no Electron, no external browser).
-The game page itself is hosted by Qt's own engine inside the PySide6 window
-(the game ships as one self-contained HTML file).
-
-Update fingerprint policy:
-- Routine updates  -> new BUILD_STAMP, same program (same APP_SLUG).
-- Fundamental update (major bump in VERSION) -> new APP_SLUG = brand-new
-  program installed side-by-side with the old one.
+ملحمة أبطال النيون — لانشر PySide6 (Qt) أصلي.
+الواجهة الرئيسية Qt خالصة، وصفحة اللعبة (ملف HTML واحد) تعمل داخل نافذة اللانشر.
+وضع نهاري/ليلي • خط أميري • صور حية لعوالم اللعبة.
 """
 import os
 import sys
 import json
 
-from PySide6.QtCore import Qt, QUrl, QSettings, QStandardPaths, QSize
-from PySide6.QtGui import QIcon, QPixmap, QDesktopServices, QFont, QColor
+from PySide6.QtCore import Qt, QUrl, QSettings, QStandardPaths, QSize, Signal
+from PySide6.QtGui import (
+    QIcon, QPixmap, QDesktopServices, QFont, QColor, QPainter, QPainterPath,
+    QFontDatabase,
+)
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QStackedWidget, QFrame, QScrollArea, QGridLayout,
@@ -29,29 +24,29 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 
 # ----------------------------------------------------------------------------- data
 WORLDS = [
-    dict(code="1", ar="مروج البداية", en="Emerald Meadows", desc="مروج • تحت الأرض • منصات • قلعة",
-         boss_ar="باوزر الحجري", boss_en="KING BOWSER I", hp=58, col="#22c55e",
+    dict(code="1", ar="مروج البداية", desc="مروج • تحت الأرض • منصات • قلعة",
+         boss="باوزر الحجري", hp=58, col="#22c55e", img="worlds/w1.jpg",
          stages=["الإشارة الأولى", "درب الجذور", "المظلة المكسورة", "بوابة الشوك"]),
-    dict(code="2", ar="الشاطئ المغرق", en="Sunken Coast", desc="مروج • تحت الماء • جسر • قلعة",
-         boss_ar="مفجّر القلعة", boss_en="IGNIS KOOPA", hp=68, col="#38bdf8",
+    dict(code="2", ar="الشاطئ المغرق", desc="مروج • تحت الماء • جسر • قلعة",
+         boss="مفجّر القلعة", hp=68, col="#38bdf8", img="worlds/w2.jpg",
          stages=["تحت السطح", "منجم الأصداء", "انهيار السكة", "نواة الحفر"]),
-    dict(code="3", ar="سماء الليل", en="Night Skyway", desc="ليلي • مواسير • سماء • قلعة",
-         boss_ar="ساحر القلعة", boss_en="MAGUS KOOPA", hp=76, col="#a855f7",
+    dict(code="3", ar="سماء الليل", desc="ليلي • مواسير • سماء • قلعة",
+         boss="ساحر القلعة", hp=76, col="#a855f7", img="worlds/w3.jpg",
          stages=["عدْو الريح", "محوّل السكّك", "جسر العاصفة", "برج الريح"]),
-    dict(code="4", ar="أرض الصقيع", en="Frostlands", desc="مروج • كهف • مرتفعات • متاهة قلعة",
-         boss_ar="تنين الصقيع", boss_en="FROST BOWSER", hp=84, col="#06b6d4",
+    dict(code="4", ar="أرض الصقيع", desc="مروج • كهف • مرتفعات • متاهة قلعة",
+         boss="تنين الصقيع", hp=84, col="#06b6d4", img="worlds/w4.jpg",
          stages=["طريق الرماد", "قاعة الأفران", "الآلية الملكية", "عرش الجمر"]),
-    dict(code="5", ar="برج النار", en="Fire Spire", desc="مواسير • مرتفعات • منصات • قلعة نار",
-         boss_ar="حارس الحديد", boss_en="IRON GUARDIAN", hp=92, col="#f59e0b",
+    dict(code="5", ar="برج النار", desc="مواسير • مرتفعات • منصات • قلعة نار",
+         boss="حارس الحديد", hp=92, col="#f59e0b", img="worlds/w5.jpg",
          stages=["الميناء الغارق", "متاهة التيارات", "قبو الضغط", "بوابة الهاوية"]),
-    dict(code="6", ar="قبو الظلام", en="Crypt of Gloom", desc="خردة • تروس • مغناطيس • مسبك",
-         boss_ar="حارس القبو", boss_en="CRYPT BOWSER", hp=100, col="#94a3b8",
+    dict(code="6", ar="قبو الظلام", desc="خردة • تروس • مغناطيس • مسبك",
+         boss="حارس القبو", hp=100, col="#94a3b8", img="worlds/w6.jpg",
          stages=["حدود الخردة", "مصنع التروس", "شغب المغناطيس", "قلب المسبك"]),
-    dict(code="7", ar="أعماق الهاوية", en="Abyssal Archive", desc="ذاكرة • سجلات • أرشيف مسروق",
-         boss_ar="ملك الأعماق", boss_en="ABYSS KING", hp=108, col="#fb7185",
+    dict(code="7", ar="أعماق الهاوية", desc="ذاكرة • سجلات • أرشيف مسروق",
+         boss="ملك الأعماق", hp=108, col="#fb7185", img="worlds/w7.jpg",
          stages=["الإحداثيات المفقودة", "قاعة الذاكرة", "غير المكتوب", "حارس الأرشيف"]),
-    dict(code="8", ar="العرش الأخير", en="The Final Throne", desc="محيط الصفر • الشرخ • النبض • النواة",
-         boss_ar="باوزر الأخير", boss_en="FINAL BOWSER", hp=135, col="#ef4444",
+    dict(code="8", ar="العرش الأخير", desc="محيط الصفر • الشرخ • النبض • النواة",
+         boss="باوزر الأخير", hp=135, col="#ef4444", img="worlds/w8.jpg",
          stages=["محيط الصفر", "جسر الشرخ", "متاهة النبض", "نواة العقدة"]),
 ]
 
@@ -64,6 +59,10 @@ def base_dir():
     if getattr(sys, "frozen", False):
         return sys._MEIPASS
     return os.path.dirname(os.path.abspath(__file__))
+
+
+def asset_path(rel):
+    return os.path.join(base_dir(), "assets", rel)
 
 
 def read_kv_file(name):
@@ -82,27 +81,23 @@ def read_kv_file(name):
 
 VER = read_kv_file("VERSION")
 APP_NAME_AR = VER.get("APP_NAME_AR", "ملحمة أبطال النيون")
-APP_NAME_EN = VER.get("APP_NAME_EN", "NEON HEROES SAGA")
-APP_SLUG = VER.get("APP_SLUG", "neonheroes-saga")
-APP_VERSION = VER.get("APP_VERSION", "1.0.0")
+APP_VERSION = VER.get("APP_VERSION", "1.1.0")
 GAME_VERSION = VER.get("GAME_VERSION", "V2.4.3")
 
 
-def build_stamp():
-    try:
-        with open(os.path.join(base_dir(), "BUILD_STAMP"), encoding="utf-8") as f:
-            return f.read().strip() or "source-dev"
-    except Exception:
-        return "source-dev"
+def load_fonts():
+    for name in ("Amiri-Regular.ttf", "Amiri-Bold.ttf"):
+        try:
+            QFontDatabase.addApplicationFont(asset_path(os.path.join("fonts", name)))
+        except Exception:
+            pass
 
 
 def svg_icon(name, size=22):
-    path = os.path.join(base_dir(), "assets", name)
     try:
-        renderer = QSvgRenderer(path)
+        renderer = QSvgRenderer(asset_path(name))
         pix = QPixmap(size, size)
         pix.fill(Qt.transparent)
-        from PySide6.QtGui import QPainter
         p = QPainter(pix)
         renderer.render(p)
         p.end()
@@ -115,70 +110,137 @@ def stage_code(lid):
     return f"{(lid - 1) // 4 + 1}-{(lid - 1) % 4 + 1}"
 
 
-STYLES = """
-QWidget { font-family: 'Noto Sans Arabic', 'Segoe UI', 'DejaVu Sans', sans-serif; color: #e2e8f0; }
-QMainWindow, #central, #pageInner, QStackedWidget { background: #070d1d; }
-QScrollArea { background: #070d1d; }
-#sidebar { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #0d1b33, stop:1 #070d1d); border-left: 1px solid #1e3a5f; }
-#appTitleAr { font-size: 21px; font-weight: 800; color: #f8fafc; }
-#appTitleEn { font-size: 10px; font-weight: 700; color: #38bdf8; letter-spacing: 2px; }
-QPushButton#navBtn {
+def cover_pixmap(rel, w, h, radius=0, top_only=False):
+    """صورة حية مقصوصة لتغطية (w×h) مع زوايا دائرية."""
+    pix = QPixmap(asset_path(rel))
+    if pix.isNull():
+        return QPixmap(w, h)
+    pix = pix.scaled(w, h, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+    x = (pix.width() - w) // 2
+    y = (pix.height() - h) // 2
+    pix = pix.copy(max(0, x), max(0, y), w, h)
+    if radius > 0:
+        out = QPixmap(w, h)
+        out.fill(Qt.transparent)
+        p = QPainter(out)
+        p.setRenderHint(QPainter.Antialiasing)
+        path = QPainterPath()
+        if top_only:
+            path.moveTo(0, h)
+            path.lineTo(0, radius)
+            path.quadTo(0, 0, radius, 0)
+            path.lineTo(w - radius, 0)
+            path.quadTo(w, 0, w, radius)
+            path.lineTo(w, h)
+            path.closeSubpath()
+        else:
+            path.addRoundedRect(0, 0, w, h, radius, radius)
+        p.setClipPath(path)
+        p.drawPixmap(0, 0, pix)
+        p.end()
+        pix = out
+    return pix
+
+
+def make_stylesheet(dark):
+    if dark:
+        bg, sb1, sb2 = "#070d1d", "#0d1b33", "#070d1d"
+        card, border = "#0d1830", "#1e3a5f"
+        text, muted = "#e2e8f0", "#94a3b8"
+        navhover, stagebg = "#12233f", "#12233f"
+        barbg, sb_track, sb_handle = "#0a1428", "#0a1428", "#1e3a5f"
+        boss, accent = "#fda4af", "#7dd3fc"
+    else:
+        bg, sb1, sb2 = "#eef3fa", "#ffffff", "#e3edf9"
+        card, border = "#ffffff", "#cfdfef"
+        text, muted = "#12263f", "#5b7186"
+        navhover, stagebg = "#e6effa", "#eef4fc"
+        barbg, sb_track, sb_handle = "#ffffff", "#e2ebf5", "#a9c2dc"
+        boss, accent = "#e11d48", "#0284c7"
+    return f"""
+QWidget {{ font-family: 'Amiri', 'Noto Naskh Arabic', serif; color: {text}; }}
+QMainWindow, #central, #pageInner, QStackedWidget {{ background: {bg}; }}
+QScrollArea {{ background: {bg}; }}
+#sidebar {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {sb1}, stop:1 {sb2}); border-left: 1px solid {border}; }}
+#appTitleAr {{ font-size: 23px; font-weight: 800; color: {text}; }}
+QPushButton#navBtn {{
     text-align: right; padding: 12px 16px; border-radius: 12px; border: 1px solid transparent;
-    background: transparent; font-size: 15px; font-weight: 700; color: #94a3b8;
-}
-QPushButton#navBtn:hover { background: #12233f; color: #e2e8f0; }
-QPushButton#navBtn:checked { background: qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #075985,stop:1 #0e7490); color: #ffffff; border: 1px solid #22d3ee; }
-#heroBox { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #082f49, stop:0.45 #1e1b4b, stop:1 #4a044e); border-radius: 24px; border: 1px solid #155e75; }
-#heroTitle { font-size: 42px; font-weight: 900; color: #ffffff; }
-#heroTag { font-size: 16px; color: #a5f3fc; font-weight: 600; }
-#heroEn { font-size: 12px; font-weight: 800; color: #f0abfc; letter-spacing: 3px; }
-QLabel#chip { background: rgba(8,47,73,0.85); border: 1px solid #0e7490; border-radius: 12px; padding: 6px 12px; font-weight: 700; color: #cffafe; font-size: 13px; }
-QPushButton#primaryBtn {
-    background: qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #0891b2,stop:1 #2563eb);
-    color: white; font-size: 17px; font-weight: 900; border-radius: 14px; padding: 13px 26px; border: 1px solid #22d3ee;
-}
-QPushButton#primaryBtn:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #06b6d4,stop:1 #3b82f6); }
-QPushButton#ghostBtn {
-    background: #0d1b33; color: #e2e8f0; font-size: 15px; font-weight: 800; border-radius: 14px;
-    padding: 12px 22px; border: 1px solid #1e3a5f;
-}
-QPushButton#ghostBtn:hover { border: 1px solid #22d3ee; color: #a5f3fc; }
-QFrame#worldCard { background: #0d1830; border: 1px solid #1e3a5f; border-radius: 18px; }
-QFrame#worldCard:hover { border: 1px solid #22d3ee; }
-QLabel#worldTitle { font-size: 19px; font-weight: 900; color: #ffffff; }
-QLabel#worldSub { font-size: 11px; font-weight: 700; color: #7dd3fc; letter-spacing: 1px; }
-QLabel#worldDesc { font-size: 12.5px; color: #94a3b8; }
-QLabel#bossLine { font-size: 13px; font-weight: 800; color: #fda4af; }
-QPushButton#stageBtn {
-    background: #12233f; border: 1px solid #1e3a5f; border-radius: 10px; padding: 8px 6px;
-    font-size: 12.5px; font-weight: 800; color: #e2e8f0;
-}
-QPushButton#stageBtn:hover { background: #164e7e; border: 1px solid #38bdf8; color: #ffffff; }
-QFrame#toolBar { background: #0a1428; border-bottom: 1px solid #1e3a5f; }
-QPushButton#toolBtn { background: #12233f; border: 1px solid #1e3a5f; border-radius: 10px; padding: 7px 13px; font-weight: 800; font-size: 13px; color: #e2e8f0; }
-QPushButton#toolBtn:hover { border: 1px solid #22d3ee; color: #a5f3fc; }
-QFrame#aboutCard { background: #0d1830; border: 1px solid #1e3a5f; border-radius: 18px; }
-QLabel#aboutName { font-size: 24px; font-weight: 900; color: #ffffff; }
-QLabel#aboutNameEn { font-size: 14px; font-weight: 700; color: #7dd3fc; }
-QLabel#kvK { font-size: 13px; font-weight: 800; color: #94a3b8; }
-QLabel#kvV { font-size: 13px; font-weight: 800; color: #e2e8f0; }
-QPushButton#contactBtn { border-radius: 14px; padding: 12px 18px; font-size: 15px; font-weight: 900; color: white; border: 1px solid rgba(255,255,255,0.25); }
-QPushButton#contactBtn:hover { border: 1px solid #ffffff; }
-QScrollArea { border: none; background: transparent; }
-QScrollBar:vertical { background: #0a1428; width: 10px; border-radius: 5px; }
-QScrollBar::handle:vertical { background: #1e3a5f; border-radius: 5px; min-height: 30px; }
-QScrollBar::handle:vertical:hover { background: #0e7490; }
-QScrollBar:horizontal { background: #0a1428; height: 10px; border-radius: 5px; }
-QScrollBar::handle:horizontal { background: #1e3a5f; border-radius: 5px; min-width: 30px; }
+    background: transparent; font-size: 16px; font-weight: 700; color: {muted};
+}}
+QPushButton#navBtn:hover {{ background: {navhover}; color: {text}; }}
+QPushButton#navBtn:checked {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #0284c7,stop:1 #7c3aed); color: #ffffff; border: 1px solid #38bdf8; }}
+#heroBox {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #075985, stop:0.5 #4c1d95, stop:1 #701a75); border-radius: 24px; border: 1px solid #38bdf8; }}
+#heroTitle {{ font-size: 46px; font-weight: 800; color: #ffffff; }}
+QLabel#chip {{ background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.4); border-radius: 13px; padding: 6px 14px; font-weight: 700; color: #ffffff; font-size: 14px; }}
+QPushButton#primaryBtn {{
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #0284c7,stop:1 #2563eb);
+    color: white; font-size: 18px; font-weight: 800; border-radius: 14px; padding: 13px 26px; border: 1px solid #38bdf8;
+}}
+QPushButton#primaryBtn:hover {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #0ea5e9,stop:1 #3b82f6); }}
+QPushButton#ghostBtn {{
+    background: {card}; color: {text}; font-size: 16px; font-weight: 800; border-radius: 14px;
+    padding: 12px 22px; border: 1px solid {border};
+}}
+QPushButton#ghostBtn:hover {{ border: 1px solid #38bdf8; color: {accent}; }}
+QFrame#worldCard, QFrame#aboutCard, QFrame#photoCard {{ background: {card}; border: 1px solid {border}; border-radius: 18px; }}
+QFrame#photoCard:hover {{ border: 1px solid #38bdf8; }}
+QLabel#worldTitle {{ font-size: 20px; font-weight: 800; color: {text}; }}
+QLabel#cardName {{ font-size: 16px; font-weight: 800; color: {text}; }}
+QLabel#worldDesc {{ font-size: 14px; color: {muted}; }}
+QLabel#bossLine {{ font-size: 14px; font-weight: 800; color: {boss}; }}
+QPushButton#stageBtn {{
+    background: {stagebg}; border: 1px solid {border}; border-radius: 10px; padding: 8px 6px;
+    font-size: 14px; font-weight: 700; color: {text};
+}}
+QPushButton#stageBtn:hover {{ background: #0284c7; border: 1px solid #38bdf8; color: #ffffff; }}
+QFrame#toolBar {{ background: {barbg}; border-bottom: 1px solid {border}; }}
+QPushButton#toolBtn {{ background: {stagebg}; border: 1px solid {border}; border-radius: 10px; padding: 7px 13px; font-weight: 800; font-size: 14px; color: {text}; }}
+QPushButton#toolBtn:hover {{ border: 1px solid #38bdf8; color: {accent}; }}
+QLabel#aboutName {{ font-size: 26px; font-weight: 800; color: {text}; }}
+QLabel#devNameEn {{ font-size: 14px; font-weight: 700; color: {accent}; }}
+QLabel#sectionLbl {{ font-size: 14px; font-weight: 800; color: {accent}; }}
+QLabel#kvK {{ font-size: 14px; font-weight: 700; color: {muted}; }}
+QLabel#kvV {{ font-size: 15px; font-weight: 800; color: {text}; }}
+QPushButton#contactBtn {{ border-radius: 14px; padding: 12px 20px; font-size: 17px; font-weight: 800; color: white; border: 1px solid rgba(255,255,255,0.3); }}
+QPushButton#contactBtn:hover {{ border: 1px solid #ffffff; }}
+QScrollBar:vertical {{ background: {sb_track}; width: 10px; border-radius: 5px; }}
+QScrollBar::handle:vertical {{ background: {sb_handle}; border-radius: 5px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: #0ea5e9; }}
+QScrollBar:horizontal {{ background: {sb_track}; height: 10px; border-radius: 5px; }}
+QScrollBar::handle:horizontal {{ background: {sb_handle}; border-radius: 5px; min-width: 30px; }}
 """
+
+
+class PhotoCard(QFrame):
+    clicked = Signal()
+
+    def __init__(self, world):
+        super().__init__(objectName="photoCard")
+        self.setFixedSize(204, 146)
+        self.setCursor(Qt.PointingHandCursor)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(7, 7, 7, 8)
+        lay.setSpacing(6)
+        img = QLabel()
+        img.setPixmap(cover_pixmap(world["img"], 190, 96, radius=12))
+        img.setAlignment(Qt.AlignCenter)
+        lay.addWidget(img)
+        name = QLabel(f"{world['code']} • {world['ar']}", objectName="cardName")
+        name.setAlignment(Qt.AlignCenter)
+        lay.addWidget(name)
+        self.mousePressEvent = self._press
+
+    def _press(self, event):
+        self.clicked.emit()
+        super().mousePressEvent(event)
 
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.settings = QSettings("NeonHeroesSaga", "Launcher")
-        self.setWindowTitle(f"{APP_NAME_AR} — {APP_NAME_EN}")
-        # luxury app icon (rendered svg if available)
+        self.dark_theme = self.settings.value("theme", "light") != "light"
+        self.setWindowTitle(APP_NAME_AR)
         ico = svg_icon("logo.svg", 64)
         if not ico.isNull():
             self.setWindowIcon(ico)
@@ -190,21 +252,18 @@ class MainWindow(QMainWindow):
 
         # ---------------------------------------------------------------- sidebar
         side = QWidget(objectName="sidebar")
-        side.setFixedWidth(260)
+        side.setFixedWidth(258)
         sl = QVBoxLayout(side)
         sl.setContentsMargins(18, 22, 18, 18)
         sl.setSpacing(10)
 
         logo = QLabel()
-        logo.setPixmap(svg_icon("logo.svg", 72).pixmap(72, 72))
+        logo.setPixmap(svg_icon("logo.svg", 70).pixmap(70, 70))
         logo.setAlignment(Qt.AlignCenter)
         sl.addWidget(logo)
         t_ar = QLabel(APP_NAME_AR, objectName="appTitleAr")
         t_ar.setAlignment(Qt.AlignCenter)
         sl.addWidget(t_ar)
-        t_en = QLabel(APP_NAME_EN, objectName="appTitleEn")
-        t_en.setAlignment(Qt.AlignCenter)
-        sl.addWidget(t_en)
         sl.addSpacing(14)
 
         self.nav_btns = {}
@@ -215,19 +274,23 @@ class MainWindow(QMainWindow):
         ]:
             b = QPushButton(label)
             b.setObjectName("navBtn")
-            b.setIcon(svg_icon(icon, 22))
-            b.setIconSize(QSize(22, 22))
+            b.setIcon(svg_icon(icon, 24))
+            b.setIconSize(QSize(24, 24))
             b.setCheckable(True)
             b.clicked.connect(lambda _=False, k=key: self.show_page(k))
             sl.addWidget(b)
             self.nav_btns[key] = b
+
+        self.theme_btn = QPushButton("الوضع الليلي")
+        self.theme_btn.setObjectName("navBtn")
+        self.theme_btn.setIcon(svg_icon("moon.svg", 24))
+        self.theme_btn.setIconSize(QSize(24, 24))
+        self.theme_btn.clicked.connect(self.toggle_theme)
+        sl.addWidget(self.theme_btn)
+
         sl.addStretch(1)
-        stamp_lbl = QLabel(f"البصمة: {build_stamp()}", objectName="kvK")
-        stamp_lbl.setWordWrap(True)
-        sl.addWidget(stamp_lbl)
-        ver_lbl = QLabel(f"{APP_NAME_EN} v{APP_VERSION} • {GAME_VERSION}")
-        ver_lbl.setObjectName("kvK")
-        ver_lbl.setWordWrap(True)
+        ver_lbl = QLabel(f"الإصدار {APP_VERSION}", objectName="kvK")
+        ver_lbl.setAlignment(Qt.AlignCenter)
         sl.addWidget(ver_lbl)
         root.addWidget(side)
         self.sidebar = side
@@ -255,10 +318,29 @@ class MainWindow(QMainWindow):
         self._fullscreen = False
         self._init_web()
 
+        self.apply_theme(self.dark_theme)
         self.show_page("home")
         self.resize(1280, 800)
         last = int(self.settings.value("lastLevel", 1) or 1)
         self.continue_btn.setText(f"متابعة اللعب  ({stage_code(last)})")
+
+    # ---------------------------------------------------------------- theme
+    def apply_theme(self, dark):
+        self.dark_theme = dark
+        self.settings.setValue("theme", "dark" if dark else "light")
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(make_stylesheet(dark))
+        if hasattr(self, "theme_btn"):
+            if dark:
+                self.theme_btn.setText("الوضع النهاري")
+                self.theme_btn.setIcon(svg_icon("sun.svg", 24))
+            else:
+                self.theme_btn.setText("الوضع الليلي")
+                self.theme_btn.setIcon(svg_icon("moon.svg", 24))
+
+    def toggle_theme(self):
+        self.apply_theme(not self.dark_theme)
 
     # ---------------------------------------------------------------- web setup
     def _init_web(self):
@@ -275,7 +357,7 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         self.page = self.game_view.page()
-        # keep console visible in terminal for debugging (PySide6 6.12: assign as method)
+
         def _console(level, msg, line, source):
             try:
                 print(f"[web:{line}] {msg}", flush=True)
@@ -312,6 +394,7 @@ class MainWindow(QMainWindow):
     def _refresh_progress(self):
         if not self._loaded:
             return
+
         def cb(val):
             try:
                 data = json.loads(val) if val else {}
@@ -319,6 +402,8 @@ class MainWindow(QMainWindow):
                 last = int(data.get("lastLevelId") or 1)
             except Exception:
                 return
+            self.continue_btn.setText(f"متابعة اللعب  ({stage_code(last)})")
+
         try:
             self.game_view.page().runJavaScript(
                 "localStorage.getItem('%s')" % SAVE_KEY, cb)
@@ -332,7 +417,6 @@ class MainWindow(QMainWindow):
             sname = w["stages"][(lid - 1) % 4]
             star_txt = "★" * st + "☆" * (3 - st) if st else "☆☆☆"
             btn.setText(f"{stage_code(lid)}\n{sname}\n{star_txt}")
-        # mini cards on home keep simple labels
 
     # ---------------------------------------------------------------- navigation
     def show_page(self, key):
@@ -368,10 +452,8 @@ class MainWindow(QMainWindow):
 
         hero = QFrame(objectName="heroBox")
         hl = QVBoxLayout(hero)
-        hl.setContentsMargins(30, 26, 30, 26)
-        hl.setSpacing(8)
-        h_en = QLabel(APP_NAME_EN, objectName="heroEn")
-        hl.addWidget(h_en)
+        hl.setContentsMargins(30, 28, 30, 28)
+        hl.setSpacing(14)
         h_t = QLabel(APP_NAME_AR, objectName="heroTitle")
         shadow = QGraphicsDropShadowEffect(hl)
         shadow.setBlurRadius(18)
@@ -379,9 +461,6 @@ class MainWindow(QMainWindow):
         shadow.setOffset(0, 0)
         h_t.setGraphicsEffect(shadow)
         hl.addWidget(h_t)
-        tag = QLabel("انطلق في ملحمة عبر 8 عوالم و32 مرحلة — اقهر الزعماء، اجمع الشظايا، وحرّر العوالم من الأزمة.", objectName="heroTag")
-        tag.setWordWrap(True)
-        hl.addWidget(tag)
         chips = QHBoxLayout()
         chips.setSpacing(8)
         for txt in ["8 عوالم", "32 مرحلة", "4 أبطال", "30+ سلاحًا", "8 زعماء"]:
@@ -393,51 +472,36 @@ class MainWindow(QMainWindow):
         btns.setSpacing(12)
         self.continue_btn = QPushButton("متابعة اللعب  (1-1)")
         self.continue_btn.setObjectName("primaryBtn")
-        self.continue_btn.setIcon(svg_icon("play.svg", 22))
-        self.continue_btn.setIconSize(QSize(22, 22))
+        self.continue_btn.setIcon(svg_icon("play.svg", 24))
+        self.continue_btn.setIconSize(QSize(24, 24))
         self.continue_btn.clicked.connect(
             lambda: self.launch_level(int(self.settings.value("lastLevel", 1) or 1)))
         btns.addWidget(self.continue_btn)
         wb = QPushButton("عوالم اللعبة")
         wb.setObjectName("ghostBtn")
-        wb.setIcon(svg_icon("globe.svg", 20))
+        wb.setIcon(svg_icon("globe.svg", 22))
+        wb.setIconSize(QSize(22, 22))
         wb.clicked.connect(lambda: self.show_page("worlds"))
         btns.addWidget(wb)
         btns.addStretch(1)
         hl.addLayout(btns)
         lay.addWidget(hero)
 
-        sec = QLabel("عوالم اللعبة — اختر عالمًا للبدء", objectName="worldTitle")
-        lay.addWidget(sec)
+        lay.addWidget(QLabel("عوالم اللعبة", objectName="worldTitle"))
         strip_scroll = QScrollArea()
         strip_scroll.setWidgetResizable(True)
-        strip_scroll.setFixedHeight(168)
+        strip_scroll.setFixedHeight(164)
         strip = QWidget(objectName="pageInner")
         srow = QHBoxLayout(strip)
-        srow.setContentsMargins(2, 6, 2, 6)
+        srow.setContentsMargins(2, 4, 2, 4)
         srow.setSpacing(14)
-        for wi, w in enumerate(WORLDS):
-            card = QPushButton()
-            card.setObjectName("ghostBtn")
-            card.setFixedSize(210, 138)
-            card.setText(f"{w['code']} • {w['ar']}\n{w['en']}\nالزعيم: {w['boss_ar']}")
-            card.setStyleSheet(f"text-align:center; font-size:14px; border-top: 5px solid {w['col']};")
-            card.clicked.connect(lambda _=False, i=wi: self.show_page("worlds"))
+        for w in WORLDS:
+            card = PhotoCard(w)
+            card.clicked.connect(lambda: self.show_page("worlds"))
             srow.addWidget(card)
         srow.addStretch(1)
         strip_scroll.setWidget(strip)
         lay.addWidget(strip_scroll)
-
-        fp = QFrame(objectName="aboutCard")
-        fl = QVBoxLayout(fp)
-        fl.setContentsMargins(22, 16, 22, 16)
-        fl.addWidget(QLabel("بصمة البناء والتحديث", objectName="worldTitle"))
-        fl.addWidget(QLabel(
-            f"البصمة الحالية: {build_stamp()}  •  إصدار اللانشر v{APP_VERSION}  •  إصدار اللعبة {GAME_VERSION}\n"
-            "قاعدة التحديث: أي تحديث عادي يصدر كبناء جديد (بصمة جديدة) لنفس البرنامج، "
-            "والتحديث الجوهري (تغيير الرقم الرئيسي) يصدر كبرنامج جديد مستقل باسمه وبصمته الخاصة.",
-            objectName="worldDesc"))
-        lay.addWidget(fp)
         lay.addStretch(1)
 
         outer = QVBoxLayout(page)
@@ -455,11 +519,9 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(inner)
         lay.setContentsMargins(28, 26, 28, 28)
         lay.setSpacing(18)
-        title = QLabel("عوالم اللعبة", objectName="heroTitle")
-        title.setStyleSheet("font-size:32px;")
+        title = QLabel("عوالم اللعبة", objectName="worldTitle")
+        title.setStyleSheet("font-size:34px; font-weight:800;")
         lay.addWidget(title)
-        sub = QLabel("اختر مرحلة وابدأ اللعب فورًا — نجومك تُحدَّث تلقائيًا من حفظ اللعبة.", objectName="worldDesc")
-        lay.addWidget(sub)
 
         self.stage_btns = {}
         grid = QGridLayout()
@@ -467,24 +529,26 @@ class MainWindow(QMainWindow):
         for wi, w in enumerate(WORLDS):
             card = QFrame(objectName="worldCard")
             cl = QVBoxLayout(card)
-            cl.setContentsMargins(18, 16, 18, 16)
-            cl.setSpacing(6)
-            bar = QFrame()
-            bar.setFixedHeight(6)
-            bar.setStyleSheet(f"background:{w['col']}; border-radius:3px;")
-            cl.addWidget(bar)
+            cl.setContentsMargins(0, 0, 0, 0)
+            cl.setSpacing(0)
+            img = QLabel()
+            img.setPixmap(cover_pixmap(w["img"], 470, 132, radius=18, top_only=True))
+            img.setAlignment(Qt.AlignCenter)
+            cl.addWidget(img)
+            body = QWidget(objectName="pageInner")
+            body.setStyleSheet("background: transparent;")
+            bl = QVBoxLayout(body)
+            bl.setContentsMargins(18, 12, 18, 16)
+            bl.setSpacing(6)
             row = QHBoxLayout()
             num = QLabel(w["code"], objectName="worldTitle")
-            num.setStyleSheet(f"color:{w['col']}; font-size:30px;")
+            num.setStyleSheet(f"color:{w['col']}; font-size:32px;")
             row.addWidget(num)
-            tt = QVBoxLayout()
-            tt.addWidget(QLabel(w["ar"], objectName="worldTitle"))
-            tt.addWidget(QLabel(w["en"], objectName="worldSub"))
-            row.addLayout(tt)
+            row.addWidget(QLabel(w["ar"], objectName="worldTitle"))
             row.addStretch(1)
-            cl.addLayout(row)
-            cl.addWidget(QLabel(w["desc"], objectName="worldDesc"))
-            cl.addWidget(QLabel(f"الزعيم الأخير: {w['boss_ar']}  •  صحة {w['hp']} HP", objectName="bossLine"))
+            bl.addLayout(row)
+            bl.addWidget(QLabel(w["desc"], objectName="worldDesc"))
+            bl.addWidget(QLabel(f"الزعيم: {w['boss']}  •  الصحة {w['hp']}", objectName="bossLine"))
             srow = QHBoxLayout()
             srow.setSpacing(8)
             for si in range(4):
@@ -495,7 +559,8 @@ class MainWindow(QMainWindow):
                 b.clicked.connect(lambda _=False, x=lid: self.launch_level(x))
                 srow.addWidget(b, 1)
                 self.stage_btns[lid] = b
-            cl.addLayout(srow)
+            bl.addLayout(srow)
+            cl.addWidget(body)
             grid.addWidget(card, wi // 2, wi % 2)
         lay.addLayout(grid)
         lay.addStretch(1)
@@ -517,21 +582,23 @@ class MainWindow(QMainWindow):
         bl.setSpacing(10)
         back = QPushButton("الرئيسية")
         back.setObjectName("toolBtn")
-        back.setIcon(svg_icon("back.svg", 18))
+        back.setIcon(svg_icon("back.svg", 20))
+        back.setIconSize(QSize(20, 20))
         back.clicked.connect(lambda: self.show_page("home"))
         bl.addWidget(back)
-        title = QLabel("اللعبة", objectName="aboutNameEn")
-        title.setStyleSheet("font-size:15px;")
+        title = QLabel("اللعبة", objectName="kvV")
         bl.addWidget(title)
         bl.addStretch(1)
         rel = QPushButton("إعادة تحميل")
         rel.setObjectName("toolBtn")
-        rel.setIcon(svg_icon("reload.svg", 18))
+        rel.setIcon(svg_icon("reload.svg", 20))
+        rel.setIconSize(QSize(20, 20))
         rel.clicked.connect(lambda: self.game_view.reload())
         bl.addWidget(rel)
         full = QPushButton("ملء الشاشة")
         full.setObjectName("toolBtn")
-        full.setIcon(svg_icon("expand.svg", 18))
+        full.setIcon(svg_icon("expand.svg", 20))
+        full.setIconSize(QSize(20, 20))
         full.clicked.connect(self._toggle_fullscreen)
         bl.addWidget(full)
         lay.addWidget(bar)
@@ -558,33 +625,33 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(inner)
         lay.setContentsMargins(28, 26, 28, 28)
         lay.setSpacing(18)
-        lay.addWidget(QLabel("عن التطبيق", objectName="heroTitle"))
-        # fix title size for about (reuse style)
-        lay.itemAt(lay.count() - 1).widget().setStyleSheet("font-size:32px; font-weight:900; color:#ffffff;")
+        title = QLabel("عن التطبيق", objectName="worldTitle")
+        title.setStyleSheet("font-size:34px; font-weight:800;")
+        lay.addWidget(title)
 
         dev = QFrame(objectName="aboutCard")
         dl = QVBoxLayout(dev)
-        dl.setContentsMargins(24, 20, 24, 20)
-        dl.addWidget(QLabel("المطور", objectName="worldSub"))
+        dl.setContentsMargins(24, 18, 24, 18)
+        dl.setSpacing(4)
+        dl.addWidget(QLabel("المطور", objectName="sectionLbl"))
         dl.addWidget(QLabel("أحمد كمال الجندي", objectName="aboutName"))
-        dl.addWidget(QLabel("Ahmed Kamal ElGendy", objectName="aboutNameEn"))
-        dl.addWidget(QLabel("مصمم ومطوّر لعبة «ملحمة أبطال النيون» — برمجة وتصميم وتجربة لعب.", objectName="worldDesc"))
+        dl.addWidget(QLabel("Ahmed Kamal ElGendy", objectName="devNameEn"))
         lay.addWidget(dev)
 
         contact = QFrame(objectName="aboutCard")
         cl2 = QVBoxLayout(contact)
-        cl2.setContentsMargins(24, 20, 24, 20)
+        cl2.setContentsMargins(24, 18, 24, 18)
         cl2.addWidget(QLabel("اتصل بنا", objectName="worldTitle"))
         crow = QHBoxLayout()
         crow.setSpacing(14)
-        fb = QPushButton("فيسبوك — Facebook")
+        fb = QPushButton("فيسبوك")
         fb.setObjectName("contactBtn")
         fb.setIcon(svg_icon("facebook.svg", 26))
         fb.setIconSize(QSize(26, 26))
         fb.setStyleSheet("background: qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #1877f2,stop:1 #0d5bd7);")
         fb.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(FB_URL)))
         crow.addWidget(fb)
-        tg = QPushButton("تليجرام — Telegram")
+        tg = QPushButton("تليجرام")
         tg.setObjectName("contactBtn")
         tg.setIcon(svg_icon("telegram.svg", 26))
         tg.setIconSize(QSize(26, 26))
@@ -593,39 +660,22 @@ class MainWindow(QMainWindow):
         crow.addWidget(tg)
         crow.addStretch(1)
         cl2.addLayout(crow)
-        cl2.addWidget(QLabel("تابعنا على فيسبوك وتيليجرام لآخر التحديثات والأخبار.", objectName="worldDesc"))
         lay.addWidget(contact)
 
         ver = QFrame(objectName="aboutCard")
         vl = QVBoxLayout(ver)
-        vl.setContentsMargins(24, 20, 24, 20)
-        vl.addWidget(QLabel("الإصدار وبصمة البناء", objectName="worldTitle"))
+        vl.setContentsMargins(24, 18, 24, 18)
+        vl.addWidget(QLabel("الإصدار", objectName="worldTitle"))
         for k, v in [
-            ("اسم اللعبة", f"{APP_NAME_AR}  ({APP_NAME_EN})"),
-            ("إصدار اللانشر", APP_VERSION),
-            ("إصدار اللعبة المدمجة", GAME_VERSION),
-            ("بصمة البناء", build_stamp()),
-            ("التقنية", "PySide6 (Qt) — Python"),
-            ("المنصة", "Windows"),
+            ("إصدار اللعبة", GAME_VERSION),
+            ("إصدار التطبيق", APP_VERSION),
         ]:
             r = QHBoxLayout()
             r.addWidget(QLabel(k, objectName="kvK"))
-            r.addWidget(QLabel(v, objectName="kvV"))
             r.addStretch(1)
+            r.addWidget(QLabel(v, objectName="kvV"))
             vl.addLayout(r)
         lay.addWidget(ver)
-
-        pol = QFrame(objectName="aboutCard")
-        pl = QVBoxLayout(pol)
-        pl.setContentsMargins(24, 20, 24, 20)
-        pl.addWidget(QLabel("سياسة التحديث", objectName="worldTitle"))
-        pl.addWidget(QLabel(
-            "• تحديثات عادية: تُبنى كبناء جديد برقم بصمة محدَّث لنفس البرنامج.\n"
-            "• تحديث جوهري (تغيير الرقم الرئيسي للإصدار): يُبنى كبرنامج جديد مستقل ببصمة واسمه الخاص، "
-            "ويُثبَّت بجانب الإصدار السابق دون حذفه.\n"
-            "• كل بناء يحمل بصمته داخل صفحة «عن التطبيق» والصفحة الرئيسية للتتبع والتحقق.",
-            objectName="worldDesc"))
-        lay.addWidget(pol)
         lay.addStretch(1)
 
         outer = QVBoxLayout(page)
@@ -640,11 +690,12 @@ def main():
     app.setApplicationName("NeonHeroesSaga")
     app.setOrganizationName("NeonHeroes")
     app.setApplicationVersion(APP_VERSION)
+    load_fonts()
+    app.setFont(QFont("Amiri", 13))
     try:
         app.setLayoutDirection(Qt.RightToLeft)
     except Exception:
         pass
-    app.setStyleSheet(STYLES)
     win = MainWindow()
     win.show()
     return app.exec()
