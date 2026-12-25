@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Neo Heroes: Worlds in Crisis — V2.4.3 (Logical Flag Gate)</title>
+<title>Neo Heroes: Worlds in Crisis — V2.5.0 (2.5D Depth)</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
 html, body {
@@ -7190,6 +7190,123 @@ function _drawStage11Bg() {
   ctx.imageSmoothingEnabled = prevSmooth;
   return true;
 }
+
+// NG25D: pseudo-3D depth presentation (visual only — no logic/physics changes)
+const NG25D = {
+  _hash(i) { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); },
+  _look() {
+    try {
+      const wi = (curWorld && typeof curWorld.index === 'number') ? curWorld.index : ((curLevelId - 1) >> 2);
+      return (NH.LOOK && NH.LOOK[wi]) || {};
+    } catch (e) { return {}; }
+  },
+  _theme() { return (curLevel && curLevel.theme) || 'overworld'; },
+  far(customBg) {
+    try {
+      if (customBg) return;
+      const th = this._theme(), L = this._look();
+      if (th === 'underwater') {
+        ctx.save();
+        for (let i = 0; i < 5; i++) {
+          const bx = ((i * 260 + Math.sin(animClock * 0.3 + i) * 30 - camX * 0.12) % (W + 320) + (W + 320)) % (W + 320) - 160;
+          const grd = ctx.createLinearGradient(bx, 0, bx + 70, groundY);
+          grd.addColorStop(0, 'rgba(186,230,253,0.14)'); grd.addColorStop(1, 'rgba(186,230,253,0)');
+          ctx.fillStyle = grd;
+          ctx.beginPath(); ctx.moveTo(bx, 0); ctx.lineTo(bx + 54, 0); ctx.lineTo(bx + 150, groundY); ctx.lineTo(bx + 60, groundY); ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+        return;
+      }
+      this._ridge(0.32, groundY - 58, 78, L.far || '#334155', 0.75);
+      this._ridge(0.52, groundY - 18, 46, L.near || '#1e293b', 0.9);
+      const hz = ctx.createLinearGradient(0, groundY - 110, 0, groundY + 16);
+      const dark = (th === 'underground' || th === 'castle');
+      hz.addColorStop(0, 'rgba(255,255,255,0)');
+      hz.addColorStop(1, dark ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.16)');
+      ctx.fillStyle = hz; ctx.fillRect(0, groundY - 110, W, 126);
+    } catch (e) {}
+  },
+  _ridge(factor, baseY, amp, color, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha; ctx.fillStyle = color;
+    const step = 92, off = camX * factor, startIdx = Math.floor(off / step);
+    ctx.beginPath(); ctx.moveTo(-4, groundY + 14);
+    for (let k = -1; k <= Math.ceil(W / step) + 1; k++) {
+      const idx = startIdx + k;
+      const sx = idx * step - off;
+      const y = baseY - (this._hash(idx * 3 + Math.round(factor * 100)) * 0.65 + this._hash(idx * 7 + 41) * 0.35) * amp;
+      ctx.lineTo(sx, y);
+      ctx.lineTo(sx + step * 0.5, y + amp * 0.32);
+    }
+    ctx.lineTo(W + 4, groundY + 14); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  },
+  _shadow(x, y, wdt, air) {
+    const k = Math.max(0.35, 1 - Math.min(0.6, air / 360));
+    ctx.save();
+    ctx.fillStyle = 'rgba(2,6,23,' + (0.40 * k).toFixed(3) + ')';
+    ctx.beginPath(); ctx.ellipse(x, y, wdt * k + 6, 7.5 * k + 2, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  },
+  shadows() {
+    try {
+      const gy = groundY + 7;
+      ctx.save();
+      if (this._theme() === 'underwater') ctx.globalAlpha = 0.55;
+      if (player && player.w !== undefined) {
+        const b = (player.y || 0) + (player.h || 30);
+        this._shadow(player.x + (player.w || 28) / 2, gy, (player.w || 28) * 0.55, Math.max(0, gy - b));
+      }
+      (enemies || []).forEach(e => {
+        if (!e || (!e.alive && (!e.deadT || e.deadT <= 0))) return;
+        const b = (e.y || 0) + (e.h || 24);
+        this._shadow((e.x || 0) + (e.w || 24) / 2, gy, (e.w || 24) * 0.5, Math.max(0, gy - b));
+      });
+      if (typeof boss !== 'undefined' && boss) {
+        this._shadow(boss.x || 0, gy, 74, Math.max(0, gy - ((boss.y || 0) + 6)));
+      }
+      ctx.restore();
+    } catch (e) {}
+  },
+  overlay() {
+    try {
+      const th = this._theme();
+      ctx.save();
+      const dark = (th === 'underwater' || th === 'underground' || th === 'castle' || th === 'night');
+      if (player && player.w !== undefined && state === 'PLAYING') {
+        const px = player.x - camX + (player.w || 28) / 2, py = (player.y || 0) + (player.h || 30) / 2;
+        const rg = ctx.createRadialGradient(px, py, 10, px, py, 190);
+        rg.addColorStop(0, dark ? 'rgba(125,211,252,0.13)' : 'rgba(255,244,214,0.10)');
+        rg.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(px, py, 190, 0, Math.PI * 2); ctx.fill();
+        ctx.globalCompositeOperation = 'source-over';
+      }
+      if (th !== 'underwater' && state === 'PLAYING' && !(curLevel && curLevel.code === '1-1')) {
+        const L = this._look();
+        ctx.fillStyle = L.near || '#0f172a';
+        ctx.globalAlpha = 0.42;
+        const step = 150, off = camX * 1.25, startIdx = Math.floor(off / step);
+        ctx.beginPath(); ctx.moveTo(-4, H + 4);
+        for (let k = -1; k <= Math.ceil(W / step) + 1; k++) {
+          const idx = startIdx + k, sx = idx * step - off;
+          const hh = 16 + this._hash(idx * 13 + 7) * 36;
+          ctx.lineTo(sx, H - hh);
+          ctx.lineTo(sx + step * 0.5, H - hh * 0.35);
+          ctx.lineTo(sx + step, H - hh * 0.7);
+        }
+        ctx.lineTo(W + 4, H + 4); ctx.closePath(); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.42, W / 2, H / 2, Math.max(W, H) * 0.78);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, 'rgba(0,0,0,0.36)');
+      ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    } catch (e) {}
+  }
+};
+
 function drawWorld() {
   const wd = curWorld;
   const th = (curLevel && curLevel.theme) || 'overworld';
@@ -7219,6 +7336,7 @@ function drawWorld() {
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   const _isS11CustomBg = !!(curLevel && curLevel.code === '1-1' && _drawStage11Bg());
   if (!_isS11CustomBg && NH.ready) NH.drawSky();
+  NG25D.far(_isS11CustomBg);
   // Subtle overcast silver clouds/mist layer specifically for 6-3 Gray Clouds
   if (curLevel && curLevel.code === '6-3') {
     ctx.fillStyle = 'rgba(203, 213, 225, 0.22)';
@@ -8103,6 +8221,7 @@ function drawWorld() {
 
   ctx.imageSmoothingEnabled = true;
   if (NH.ready) NH.drawMid();
+  NG25D.shadows();
 
   enemies.forEach(e => {
     if (!e.alive && e.squash <= 0 && (!e.deadT || e.deadT <= 0)) return;
@@ -8883,7 +9002,7 @@ function loop(now) {
   update(NH.scaleDt(dt));
   NG_DEV240.tick(dt);
   if (NH.ready) NH.tickScene(dt);
-  if (!NH.pn || (NH.skipN = (NH.skipN || 0) + 1) % 4 === 0) drawWorld();
+  if (!NH.pn || (NH.skipN = (NH.skipN || 0) + 1) % 4 === 0) { drawWorld(); NG25D.overlay(); }
   requestAnimationFrame(loop);
 }
 
