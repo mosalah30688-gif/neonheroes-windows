@@ -7,8 +7,13 @@
 import os
 import sys
 import json
+import shutil
+import subprocess
+import urllib.request
+import urllib.error
+import urllib.parse
 
-from PySide6.QtCore import Qt, QUrl, QSettings, QStandardPaths, QSize, Signal
+from PySide6.QtCore import Qt, QUrl, QSettings, QStandardPaths, QSize, Signal, QThread, QObject, QTimer
 from PySide6.QtGui import (
     QIcon, QPixmap, QDesktopServices, QFont, QColor, QPainter, QPainterPath,
     QFontDatabase,
@@ -83,6 +88,7 @@ VER = read_kv_file("VERSION")
 APP_NAME_AR = VER.get("APP_NAME_AR", "ملحمة أبطال النيون")
 APP_VERSION = VER.get("APP_VERSION", "1.1.0")
 GAME_VERSION = VER.get("GAME_VERSION", "V2.4.3")
+UPDATE_REPO = VER.get("UPDATE_REPO", "mosalah30688-gif/neonheroes-linux")
 
 
 def load_fonts():
@@ -211,6 +217,103 @@ QScrollBar::handle:horizontal {{ background: {sb_handle}; border-radius: 5px; mi
 """
 
 
+def _ver_tuple(text):
+    parts = []
+    for piece in str(text).strip().lstrip("vV").split("."):
+        num = ""
+        for ch in piece:
+            if ch.isdigit():
+                num += ch
+            else:
+                break
+        parts.append(int(num) if num else 0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts[:3])
+
+
+def _asset_name_for(repo):
+    r = repo.lower()
+    if "android" in r:
+        return None
+    if "windows" in r:
+        return "NeonHeroesSaga.zip"
+    return "NeonHeroesSaga-x86_64.AppImage"
+
+
+class UpdateWorker(QObject):
+    no_update = Signal()
+    found = Signal(str)
+    progress = Signal(int)
+    done = Signal(str, str)
+    failed = Signal(str)
+
+    def __init__(self, current_version, repo):
+        super().__init__()
+        self.current = current_version
+        self.repo = repo
+
+    def _latest(self):
+        url = f"https://github.com/{self.repo}/releases/latest"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 NeonHeroesSaga-Updater"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            final = r.geturl()
+        tag = urllib.parse.unquote(final.rstrip("/").split("/")[-1])
+        return tag
+
+    def run(self):
+        try:
+            tag = self._latest()
+            if _ver_tuple(tag) <= _ver_tuple(self.current):
+                self.no_update.emit()
+                return
+            name = _asset_name_for(self.repo)
+            if not name:
+                self.failed.emit("no-asset")
+                return
+            self.found.emit(tag)
+            dl_url = f"https://github.com/{self.repo}/releases/download/{urllib.parse.quote(tag)}/{urllib.parse.quote(name)}"
+            total = 0
+            try:
+                hreq = urllib.request.Request(dl_url, headers={"User-Agent": "Mozilla/5.0 NeonHeroesSaga-Updater"}, method="HEAD")
+                with urllib.request.urlopen(hreq, timeout=30) as hr:
+                    total = int(hr.headers.get("Content-Length") or 0)
+            except Exception:
+                total = 0
+            dl_dir = QStandardPaths.writableLocation(QStandardPaths.DownloadLocation) or os.path.expanduser("~/Downloads")
+            os.makedirs(dl_dir, exist_ok=True)
+            dest = os.path.join(dl_dir, name)
+            req = urllib.request.Request(dl_url, headers={"User-Agent": "Mozilla/5.0 NeonHeroesSaga-Updater"})
+            got = 0
+            last = -1
+            with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as f:
+                while True:
+                    chunk = resp.read(256 * 1024)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    got += len(chunk)
+                    if total:
+                        pct = int(got * 100 / total)
+                        if pct != last:
+                            last = pct
+                            self.progress.emit(pct)
+            if name.lower().endswith(".appimage"):
+                try:
+                    os.chmod(dest, 0o755)
+                except Exception:
+                    pass
+            self.done.emit(dest, tag)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                self.no_update.emit()
+            else:
+                self.failed.emit(str(e)[:120])
+        except Exception as e:
+            self.failed.emit(str(e)[:120])
+
+
+
 class PhotoCard(QFrame):
     clicked = Signal()
 
@@ -288,6 +391,13 @@ class MainWindow(QMainWindow):
         self.theme_btn.clicked.connect(self.toggle_theme)
         sl.addWidget(self.theme_btn)
 
+        self.update_btn = QPushButton("التحديث")
+        self.update_btn.setObjectName("navBtn")
+        self.update_btn.setIcon(svg_icon("update.svg", 24))
+        self.update_btn.setIconSize(QSize(24, 24))
+        self.update_btn.clicked.connect(self.check_for_update)
+        sl.addWidget(self.update_btn)
+
         sl.addStretch(1)
         ver_lbl = QLabel(f"الإصدار {APP_VERSION}", objectName="kvK")
         ver_lbl.setAlignment(Qt.AlignCenter)
@@ -316,6 +426,7 @@ class MainWindow(QMainWindow):
         self._loaded = False
         self._pending_level = None
         self._fullscreen = False
+        self._selftest = "--selftest" in sys.argv
         self._init_web()
 
         self.apply_theme(self.dark_theme)
@@ -341,6 +452,71 @@ class MainWindow(QMainWindow):
 
     def toggle_theme(self):
         self.apply_theme(not self.dark_theme)
+
+    def _upd_reset(self):
+        if hasattr(self, "update_btn"):
+            self.update_btn.setText("التحديث")
+            self.update_btn.setIcon(svg_icon("update.svg", 24))
+            self.update_btn.setEnabled(True)
+
+    def check_for_update(self):
+        th = getattr(self, "_upd_thread", None)
+        if th is not None and th.isRunning():
+            return
+        self.update_btn.setEnabled(False)
+        self.update_btn.setText("جاري البحث...")
+        self._upd_thread = QThread(self)
+        self._upd_worker = UpdateWorker(APP_VERSION, UPDATE_REPO)
+        self._upd_worker.moveToThread(self._upd_thread)
+        self._upd_thread.started.connect(self._upd_worker.run)
+        self._upd_worker.no_update.connect(self._upd_no_update)
+        self._upd_worker.found.connect(lambda tag: self.update_btn.setText("جاري التنزيل..."))
+        self._upd_worker.progress.connect(lambda p: self.update_btn.setText(f"جاري التنزيل {p}%"))
+        self._upd_worker.done.connect(self._upd_done)
+        self._upd_worker.failed.connect(self._upd_failed)
+        self._upd_worker.no_update.connect(self._upd_thread.quit)
+        self._upd_worker.done.connect(self._upd_thread.quit)
+        self._upd_worker.failed.connect(self._upd_thread.quit)
+        self._upd_thread.finished.connect(self._upd_worker.deleteLater)
+        self._upd_thread.finished.connect(self._upd_thread.deleteLater)
+        self._upd_thread.start()
+
+    def _upd_no_update(self):
+        self.update_btn.setText("مفيش تحديث")
+        QTimer.singleShot(2500, self._upd_reset)
+
+    def _upd_failed(self, _msg=""):
+        self.update_btn.setText("حصلت مشكلة")
+        QTimer.singleShot(2500, self._upd_reset)
+
+    def _upd_done(self, path, _tag):
+        target = os.environ.get("APPIMAGE", "")
+        if target and target.startswith("/") and os.path.isfile(target):
+            try:
+                tmp = target + ".new"
+                shutil.copyfile(path, tmp)
+                os.chmod(tmp, 0o755)
+                os.replace(tmp, target)
+                self.update_btn.setText("تم التحديث")
+                QTimer.singleShot(700, lambda: self._restart_app(target))
+                return
+            except Exception:
+                pass
+        self.update_btn.setText("تم التنزيل")
+        try:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
+        except Exception:
+            pass
+        QTimer.singleShot(3000, self._upd_reset)
+
+    def _restart_app(self, target):
+        try:
+            args = [a for a in sys.argv[1:] if a != "--selftest"]
+            subprocess.Popen([target] + args, start_new_session=True)
+        except Exception:
+            pass
+        QApplication.instance().quit()
+
 
     # ---------------------------------------------------------------- web setup
     def _init_web(self):
@@ -373,6 +549,16 @@ class MainWindow(QMainWindow):
 
     def _on_game_loaded(self, ok):
         self._loaded = True
+        if getattr(self, "_selftest", False):
+            def _cb(val):
+                print(f"SELFTEST load={ok} value={val}", flush=True)
+                QApplication.instance().quit()
+            try:
+                self.game_view.page().runJavaScript("document.readyState+'|'+document.title", _cb)
+            except Exception:
+                print(f"SELFTEST load={ok} value=EXC", flush=True)
+                QApplication.instance().quit()
+            return
         if self._pending_level is not None:
             lid, self._pending_level = self._pending_level, None
             self._seed_and_reload(lid)

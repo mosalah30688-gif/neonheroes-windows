@@ -1,4 +1,16 @@
-# ملحمة أبطال النيون — Windows
+# ملحمة أبطال النيون — Linux
 
 لانشر PySide6 (Qt) للعبة **ملحمة أبطال النيون** — وضع نهاري وليلي، خط أميري، وصور حية للعوالم.
-البناء عبر GitHub Actions (`.github/workflows/build-windows.yml`).
+
+## التشغيل من السورس
+
+```bash
+pip install -r requirements.txt
+python3 main.py
+```
+
+## بناء AppImage
+
+```bash
+bash build-linux.sh
+```
