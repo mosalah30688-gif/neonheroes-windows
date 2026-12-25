@@ -344,9 +344,13 @@ class MainWindow(QMainWindow):
         self.settings = QSettings("NeonHeroesSaga", "Launcher")
         self.dark_theme = self.settings.value("theme", "light") != "light"
         self.setWindowTitle(APP_NAME_AR)
-        ico = svg_icon("logo.svg", 64)
-        if not ico.isNull():
-            self.setWindowIcon(ico)
+        _wp = QPixmap(asset_path("icon.png"))
+        if not _wp.isNull():
+            self.setWindowIcon(QIcon(_wp))
+        else:
+            ico = svg_icon("logo.svg", 64)
+            if not ico.isNull():
+                self.setWindowIcon(ico)
 
         central = QWidget(objectName="central")
         root = QHBoxLayout(central)
@@ -361,7 +365,8 @@ class MainWindow(QMainWindow):
         sl.setSpacing(10)
 
         logo = QLabel()
-        logo.setPixmap(svg_icon("logo.svg", 70).pixmap(70, 70))
+        _lp = cover_pixmap("icon.png", 72, 72, radius=16)
+        logo.setPixmap(_lp if not _lp.isNull() else svg_icon("logo.svg", 70).pixmap(70, 70))
         logo.setAlignment(Qt.AlignCenter)
         sl.addWidget(logo)
         t_ar = QLabel(APP_NAME_AR, objectName="appTitleAr")

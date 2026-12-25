@@ -10,6 +10,7 @@ datas = [
     ('assets/facebook.svg', 'assets'), ('assets/telegram.svg', 'assets'),
     ('assets/sun.svg', 'assets'), ('assets/moon.svg', 'assets'),
     ('assets/update.svg', 'assets'),
+    ('assets/icon.png', 'assets'),
     ('assets/fonts', 'assets/fonts'),
     ('assets/worlds', 'assets/worlds'),
     ('VERSION', '.'),
@@ -26,6 +27,6 @@ pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='NeonHeroesSaga',
     debug=False, bootloader_ignore_signals=False, strip=False, upx=True,
     console=True, disable_windowed_traceback=False, argv_emulation=False,
-    target_arch=None, codesign_identity=None, entitlements_file=None)
+    target_arch=None, codesign_identity=None, entitlements_file=None, icon='assets/app.ico')
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=True, upx_exclude=[],
     name='NeonHeroesSaga')
