@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Neo Heroes: Worlds in Crisis — V2.5.1 (2.5D Depth)</title>
+<title>Neo Heroes: Worlds in Crisis — V2.5.2 (2.5D Depth)</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
 html, body {
@@ -4222,6 +4222,7 @@ NH.hitDmg = (e, b) => {
   }
   if (b.blast && !b.boomed && b.hold === undefined) { b.boomed = true; b.life = 0; NH.blast(b.x, b.y, b.blast, b.dmg, b); }
   endHit();
+  if (b.sx !== undefined) { const _fd = Math.hypot(b.x - b.sx, b.y - b.sy); d *= 1 - 0.45 * Math.min(1, _fd / 560); }
   return d;
 };
 NH.strike = (x, y, dmg) => { NH.zap(x + 20, y - 420, x, y, '#fef08a'); sound.play('laser'); burst(x, y, '#fef08a', 10, 200); enemies.forEach(e => { if (e.alive && Math.abs(e.x - x) < 60 && Math.abs(NH.ey(e) - y) < 90) NH.damage(e, dmg, { pierceShield: true }); }); if (boss && boss.alive && boss.active && Math.abs(boss.x - x) < 90) NH.hurtBoss(dmg * 0.5); };
@@ -4689,6 +4690,7 @@ NH.bossDmg = (b, mult) => {
   if (NH.skill('crit') && Math.random() < NH.skill('crit')) { d *= 1.8; burst(b.x, b.y, '#fef08a', 8, 190); }
   if (NH.skill('strike') && player.mp >= player.maxMp) { NH.run.spark++; if (NH.run.spark >= NH.skill('strike')) { NH.run.spark = 0; NH.zap(b.x + 16, b.y - 380, b.x, b.y, '#fef08a'); d += 3; } }
   if (b.nh === 'ember') NH.B.burn = b.st.burnTime;
+  if (b.sx !== undefined) { const _fd = Math.hypot(b.x - b.sx, b.y - b.sy); d *= 1 - 0.45 * Math.min(1, _fd / 560); }
   const out = NH.bossScale(d, b);
   if (out <= 0) { burst(b.x, b.y, '#cbd5e1', 4, 110); return 0; }
   if (!boss.vulnerable) burst(b.x, b.y, '#94a3b8', 3, 100);
@@ -6983,6 +6985,24 @@ function update(dt) {
         for (let bi = blocks.length - 1; bi >= 0; bi--) {
           const blk = blocks[bi];
           if (b.x >= blk.x && b.x <= blk.x + blk.w && b.y >= blk.y && b.y <= blk.y + blk.h) {
+            if (blk.type === 'hard' && !b._ric) {
+              if (Math.abs(b.vx) >= Math.abs(b.vy) && Math.abs(b.vx) > 60) {
+                const _sg = Math.sign(b.vx) || 1;
+                b.vx = -_sg * Math.abs(b.vx) * 0.72;
+                b.x = _sg > 0 ? blk.x - 3 : blk.x + blk.w + 3;
+                b.sx = b.x; b.sy = b.y; b._ric = true;
+                burst(b.x, b.y, '#e2e8f0', 6, 150); sound.play('block');
+                break;
+              }
+              if (Math.abs(b.vy) > 60) {
+                const _sg2 = Math.sign(b.vy) || 1;
+                b.vy = -_sg2 * Math.abs(b.vy) * 0.72;
+                b.y = _sg2 > 0 ? blk.y - 3 : blk.y + blk.h + 3;
+                b.sx = b.x; b.sy = b.y; b._ric = true;
+                burst(b.x, b.y, '#e2e8f0', 6, 150); sound.play('block');
+                break;
+              }
+            }
             if (blk.type === 'brick') {
               burst(b.x, b.y, '#d97706', 5, 130); burst(b.x, b.y, '#fcbcb0', 3, 100); sound.play('block');
             } else if (blk.type === 'q' && !blk.used) {
@@ -7003,6 +7023,13 @@ function update(dt) {
           boss.alive = false; score += 2500; sound.play('boom'); burst(boss.x, boss.y - 80, '#ff6d00', 30, 320);
           if (!NH.bossDown()) completeStage();
           return;
+        }
+      }
+      if (b.life > 0) {
+        for (const eb of bullets) {
+          if (!eb.fp && eb.life > 0 && Math.abs(eb.x - b.x) < 22 && Math.abs(eb.y - b.y) < 22) {
+            eb.life = 0; b.life = 0; burst(b.x, b.y, '#fde047', 8, 180); sound.play('hit'); break;
+          }
         }
       }
     } else {
