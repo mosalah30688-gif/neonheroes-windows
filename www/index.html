@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Neo Heroes: Worlds in Crisis — V2.5.5 (2.5D Depth)</title>
+<title>Neo Heroes: Worlds in Crisis — V2.5.6 (2.5D Depth)</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
 html, body {
@@ -3119,7 +3119,8 @@ function defaultSave() {
     bestTimes240: {},         // V2.4.0 fastest clear time (sec) per stage
     ach240: {},               // V2.4.0 achievements unlocked
     kills240: 0, elite240: 0, // V2.4.0 lifetime counters
-    tut240: false             // V2.4.0 tutorial completed
+    tut240: false,            // V2.4.0 tutorial completed
+    ngPlus: 0                // V2.5.6 New Game+ cycle (0 = first run)
   };
 }
 function loadSave() {
@@ -4189,8 +4190,11 @@ NH.blast = (x, y, r, dmg, src) => {
 NH.ey = (e) => (e.type === 'parakoopa' || e.type === 'bat' || e.type === 'octopus' || e.type === 'shark' || e.type === 'puffer_mob') ? e.y : e.y - (e.type === 'dragon' ? 76 : 34);
 
 // Direct damage that is not a bullet touching an enemy
+NH.ngK = () => 1 + 0.35 * Math.min(5, save.ngPlus || 0); // V2.5.6 NG+ enemy toughness
+NH.ngSpd = () => 1 + 0.12 * Math.min(5, save.ngPlus || 0); // V2.5.6 NG+ enemy tempo
 NH.damage = (e, dmg, o = {}) => {
   if (!e.alive || dmg <= 0) return;
+  dmg /= NH.ngK();
   if (e.nhShield > 0) { const pass = o.pierceShield ? 0.35 : 0; e.nhShield -= dmg * (o.shieldMul || 1) * (1 + NH.skill('shieldDmg')); if (e.nhShield <= 0) NH.shieldBreak(e); dmg *= pass; if (dmg <= 0) return; }
   e.hp -= dmg; e.hurtT = 0.25;
   if (e.hp <= 0) NH.kill(e);
@@ -4233,6 +4237,7 @@ NH.hitDmg = (e, b) => {
   if (b.blast && !b.boomed && b.hold === undefined) { b.boomed = true; b.life = 0; NH.blast(b.x, b.y, b.blast, b.dmg, b); }
   endHit();
   if (b.sx !== undefined) { const _fd = Math.hypot(b.x - b.sx, b.y - b.sy); d *= 1 - 0.45 * Math.min(1, _fd / 560); }
+  d /= NH.ngK();
   return d;
 };
 NH.strike = (x, y, dmg) => { NH.zap(x + 20, y - 420, x, y, '#fef08a'); sound.play('laser'); burst(x, y, '#fef08a', 10, 200); enemies.forEach(e => { if (e.alive && Math.abs(e.x - x) < 60 && Math.abs(NH.ey(e) - y) < 90) NH.damage(e, dmg, { pierceShield: true }); }); if (boss && boss.alive && boss.active && Math.abs(boss.x - x) < 90) NH.hurtBoss(dmg * 0.5); };
@@ -4386,14 +4391,14 @@ NH.enemyTime = (e) => {
   if (e.nhSlow > 0) k *= e.nhSlowF || 0.5;
   if (NH.field && Math.hypot(e.x - NH.field.x, NH.ey(e) - NH.field.y) < NH.field.r) k *= 0.3;
   if (NH.law && NH.law.cur === 'time') k *= 0.5;
-  return k * NH.mod('speed', 1);
+  return k * NH.mod('speed', 1) * NH.ngSpd();
 };
 NH.bulletTime = (b) => {
   let k = NH.timeK * (NH.freeze > 0 ? 0 : 1);
   if (NH.field && Math.hypot(b.x - NH.field.x, b.y - NH.field.y) < NH.field.r) k *= 0.3;
   if (NH.law && NH.law.cur === 'time') k *= 0.5;
   const s = NH.skill('bulletSlow'); if (s) { const p = NH.pc(); if (Math.hypot(b.x - p.x, b.y - p.y) < 150) k *= 1 - s; }
-  return k * NH.mod('speed', 1);
+  return k * NH.mod('speed', 1) * NH.ngSpd();
 };
 // Runs before the original behaviour of each living enemy. dt is already scaled.
 NH.enemyPre = (e, dt) => {
@@ -4701,12 +4706,13 @@ NH.bossDmg = (b, mult) => {
   if (NH.skill('strike') && player.mp >= player.maxMp) { NH.run.spark++; if (NH.run.spark >= NH.skill('strike')) { NH.run.spark = 0; NH.zap(b.x + 16, b.y - 380, b.x, b.y, '#fef08a'); d += 3; } }
   if (b.nh === 'ember') NH.B.burn = b.st.burnTime;
   if (b.sx !== undefined) { const _fd = Math.hypot(b.x - b.sx, b.y - b.sy); d *= 1 - 0.45 * Math.min(1, _fd / 560); }
+  d /= NH.ngK();
   const out = NH.bossScale(d, b);
   if (out <= 0) { burst(b.x, b.y, '#cbd5e1', 4, 110); return 0; }
   if (!boss.vulnerable) burst(b.x, b.y, '#94a3b8', 3, 100);
   return NH.bossGate(out);
 };
-NH.hurtBoss = (dmg) => { if (!boss || !boss.alive) return; if (!NH.B) { boss.hp -= dmg; return; } const d = NH.bossScale(dmg); if (d > 0) { boss.hp -= NH.bossGate(d); boss.flash = 0.12; } };
+NH.hurtBoss = (dmg) => { if (!boss || !boss.alive) return; if (!NH.B) { boss.hp -= dmg / NH.ngK(); return; } const d = NH.bossScale(dmg / NH.ngK()); if (d > 0) { boss.hp -= NH.bossGate(d); boss.flash = 0.12; } };
 
 NH.bossDown = () => { // returns true when this layer takes over the end of the fight
   if (!NH.ready || !NH.B) return false;
@@ -5730,7 +5736,7 @@ function openMap(wIdx = null) {
 function refreshMenuProgress() {
   const totalStars = Object.values(save.stars).reduce((a, b) => a + b, 0);
   const lastLv = CAMPAIGN_LEVELS[Math.min(31, (save.lastLevelId || 1) - 1)];
-  document.getElementById('prog-unlocked').innerHTML = `${tr('unlocked')}: <b>${save.unlockedId}/32</b>`;
+  document.getElementById('prog-unlocked').innerHTML = `${tr('unlocked')}: <b>${save.unlockedId}/32</b>` + ((save.ngPlus || 0) > 0 ? ` • <b style="color:#facc15">NG+ ×${save.ngPlus}</b>` : '');
   document.getElementById('prog-stars').innerHTML = `${tr('stars')}: <b>${totalStars}/96 ★</b>`;
   document.getElementById('prog-coins').innerHTML = `${tr('coins')}: <b>${save.totalCoins}</b>`;
   NG_DEV240.menuLine();
@@ -5841,13 +5847,14 @@ function completeStage() {
       save.unlockedId = curLevel.id + 1;
     }
     save.lastLevelId = Math.min(32, curLevel.id + 1);
+    if (curLevel.id === 32) save.ngPlus = Math.min(99, (save.ngPlus || 0) + 1); // V2.5.6 NG+ cycle up
     persistSave();
   }
   if (!devMode) NG_DEV240.onComplete(condTime, condNoDeath, condShards, earned);
 
   const isFinal = curLevel.id === 32;
   state = isFinal ? 'VICTORY' : 'CLEAR';
-  document.getElementById('end-badge').textContent = isFinal ? tr('campaignDone') : `${curLevel.code} — ${tr('stageClear')}`;
+  document.getElementById('end-badge').textContent = (isFinal ? tr('campaignDone') : `${curLevel.code} — ${tr('stageClear')}`) + (isFinal ? ' ★ NG+ ×' + (save.ngPlus || 0) : '');
   document.getElementById('end-title').textContent = isFinal ? tr('grandVictory') : (curLang === 'ar' ? curLevel.nameAr : curLevel.nameEn);
   const stEl = document.getElementById('end-stars');
   stEl.style.display = 'block';
