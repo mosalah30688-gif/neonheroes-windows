@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Neo Heroes: Worlds in Crisis — V2.5.4 (2.5D Depth)</title>
+<title>Neo Heroes: Worlds in Crisis — V2.5.5 (2.5D Depth)</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
 html, body {
@@ -5594,7 +5594,7 @@ function loadLevel(levelId, preview = false, keepProgress = false) {
   respawnX = 160; respawnY = groundY - 120;
   player = {
     x: respawnX, y: respawnY, w: 62, h: 108, vx: 0, vy: 0, facing: 1,
-    grounded: false, jumps: 2, coyote: 0, jbuf: 0, dash: 0, dashCd: 0, shootCd: 0, charge: 0, heat: 0, ventT: 0, _chargedShot: false,
+    grounded: false, jumps: 2, coyote: 0, jbuf: 0, dash: 0, dashCd: 0, shootCd: 0, charge: 0, heat: 0, ventT: 0, _chargedShot: false, wallDir: 0, wallJumpT: 0, wallJumpDir: 0,
     hp: hr.maxHp, maxHp: hr.maxHp, mp: 0, maxMp: hr.maxMp || 100, mpRegen: 0, lives: prevLives, iframes: 0, weapon: prevWeapon,
     runT: 0, muzzleT: 0, recoil: 0, atkAnimT: 0, landSquash: 0, dustT: 0, wasGrounded: false,
     crouching: false, hurtTimer: 0, curFrame: 'idle',
@@ -5921,6 +5921,7 @@ function update(dt) {
   player.iframes = Math.max(0, player.iframes - dt);
   player.dashCd = Math.max(0, player.dashCd - dt);
   player.shootCd = Math.max(0, player.shootCd - dt);
+  player.wallJumpT = Math.max(0, (player.wallJumpT || 0) - dt);
   player.ventT = Math.max(0, (player.ventT || 0) - dt);
   { const _fhNow = keyDown(save.binds.shoot, ['KeyZ']) || mouseDown || touch.shoot;
     if (_fhNow) { player.charge = Math.min(1, (player.charge || 0) + dt / 1.1); player.heat = Math.max(0, (player.heat || 0) - 20 * dt); }
@@ -5944,7 +5945,8 @@ function update(dt) {
   player.crouching = player.grounded && (keyDown(save.binds.down, ['KeyS']) || touch.down);
   const moveR = keyDown(save.binds.right, ['KeyD']) || touch.right;
   const moveL = keyDown(save.binds.left, ['KeyA']) || touch.left;
-  const dir = player.crouching ? 0 : ((moveR ? 1 : 0) - (moveL ? 1 : 0));
+  let dir = player.crouching ? 0 : ((moveR ? 1 : 0) - (moveL ? 1 : 0));
+  if ((player.wallJumpT || 0) > 0 && player.wallJumpDir && dir === player.wallJumpDir) dir = 0;
   if (dir !== 0) player.facing = dir;
 
   if (keyJust(save.binds.dash, ['ShiftRight', 'KeyK']) && player.dashCd <= 0 && !NH.noDash && !(player.nhJam > 0)) {
@@ -5963,7 +5965,7 @@ function update(dt) {
     const accel = player.grounded ? (isIce ? 1350 : (reversing ? 9200 : 6400)) : 4600;
     const maxSpd = (player.inWater ? hr.speed * 0.90 : hr.speed) * 1.12;
     if (dir !== 0) player.vx = Math.max(-maxSpd, Math.min(maxSpd, player.vx + dir * accel * dt));
-    else player.vx *= Math.pow(isIce ? 0.945 : 0.60, dt * 60);
+    else player.vx *= Math.pow(isIce ? 0.945 : ((player.wallJumpT || 0) > 0 ? 0.92 : 0.60), dt * 60);
     player.vy += hr.grav * gravMult * dt;
     if (player.inWater && player.vy > 240) player.vy = 240;
     else if (player.vy > 840) player.vy = 840;
@@ -5990,6 +5992,12 @@ function update(dt) {
     } else if (player.coyote > 0) {
       player.vy = -hr.jump * (curLevel.lowGrav ? 0.88 : 1.0);
       player.grounded = false; player.coyote = 0; player.jbuf = 0; player.jumps = 1; sound.play('jump');
+    } else if ((player.hero || 'lightning') === 'shadow' && player.wallDir) {
+      player.vy = -hr.jump * 0.95; player.vx = -player.wallDir * 335;
+      player.facing = -player.wallDir; player.jbuf = 0; player.wallJumpT = 0.22; player.wallJumpDir = player.wallDir;
+      player.jumps = Math.max(player.jumps, 1);
+      sound.play('djump');
+      burst(player.x + player.w / 2 + player.wallDir * 24, player.y + player.h - 14, '#a78bfa', 8, 150);
     } else if (player.jumps > 0) {
       player.vy = -hr.djump * (curLevel.lowGrav ? 0.9 : 1.0);
       player.jbuf = 0; player.jumps--; sound.play('djump');
@@ -6022,17 +6030,23 @@ function update(dt) {
   for (const p of pipes) {
     const py = groundY - p.h;
     if (player.y + player.h > py + 14 && player.x + player.w - 8 > p.x && player.x + 8 < p.x + p.w) {
-      if (prevX + player.w - 8 <= p.x + 8) { player.x = p.x - player.w + 8; player.vx = 0; }
-      else if (prevX + 8 >= p.x + p.w - 8) { player.x = p.x + p.w - 8; player.vx = 0; }
+      if (prevX + player.w - 8 <= p.x + 8) { player.x = p.x - player.w + 8; player.vx = 0; if (!player.grounded) player.wallDir = 1; }
+      else if (prevX + 8 >= p.x + p.w - 8) { player.x = p.x + p.w - 8; player.vx = 0; if (!player.grounded) player.wallDir = -1; }
     }
   }
   // Solid block side collisions (bricks, ? blocks, hard/stair blocks)
+  player.wallDir = 0;
   for (const b of blocks) {
     if (player.y + player.h > b.y + 12 && player.y < b.y + b.h - 10 &&
         player.x + player.w - 10 > b.x && player.x + 10 < b.x + b.w) {
-      if (prevX + player.w - 10 <= b.x + 10) { player.x = b.x - player.w + 10; player.vx = 0; }
-      else if (prevX + 10 >= b.x + b.w - 10) { player.x = b.x + b.w - 10; player.vx = 0; }
+      if (prevX + player.w - 10 <= b.x + 10) { player.x = b.x - player.w + 10; player.vx = 0; if (!player.grounded) player.wallDir = 1; }
+      else if (prevX + 10 >= b.x + b.w - 10) { player.x = b.x + b.w - 10; player.vx = 0; if (!player.grounded) player.wallDir = -1; }
     }
+  }
+  // Shadow wall-slide: cling and slow the fall while sliding down a wall
+  if ((player.hero || 'lightning') === 'shadow' && !player.grounded && player.wallDir && dir === player.wallDir) {
+    if (player.vy > 125) player.vy = 125;
+    if (Math.random() < 0.4) particles.push({ x: player.x + (player.wallDir > 0 ? player.w : 0), y: player.y + player.h - 12, vx: -player.wallDir * 45, vy: 35, col: 'rgba(226,232,240,0.7)', life: 0.3, max: 0.3, r: 3 });
   }
 
   // Vertical move
