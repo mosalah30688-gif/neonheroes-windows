@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Neo Heroes: Worlds in Crisis — V2.5.2 (2.5D Depth)</title>
+<title>Neo Heroes: Worlds in Crisis — V2.5.3 (2.5D Depth)</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
 html, body {
@@ -3548,6 +3548,15 @@ function pollGamepad() {
     else if (!down && gpPrev[k]) { keys.delete(code); gpPrev[k] = false; }
   });
 }
+function nhRumble(dur, strong) {
+  try {
+    const gp = Array.from(navigator.getGamepads ? navigator.getGamepads() : []).find(Boolean);
+    if (gp && gp.vibrationActuator && gp.vibrationActuator.playEffect) {
+      const st = strong !== undefined ? strong : 0.6;
+      gp.vibrationActuator.playEffect('dual-rumble', { duration: dur || 120, strongMagnitude: Math.min(1, st), weakMagnitude: Math.max(0.15, st * 0.7) }).catch(() => {});
+    }
+  } catch (e) {}
+}
 
 // Runtime variables
 let state = 'MENU', curLevelId = 1, curLevel = null, curWorld = CAMPAIGN_WORLDS[0];
@@ -5863,6 +5872,7 @@ function hurtPlayer(dmg = 1) {
   player.iframes = 1.1; player.hurtTimer = 0.3;
   player.vx = -player.facing * 185; player.vy = -210; shake = 9;
   sound.play('hurt');
+  nhRumble(150, 0.75);
   burst(player.x + player.w/2, player.y + player.h/2, '#ff3b5c', 11);
   if (player.hp <= 0) {
     livesLostThisStage++;
@@ -6065,7 +6075,7 @@ function update(dt) {
           b.used = true; sound.play('block');
           powerups.push({ x: b.x + 25, y: b.y - 36, reward: b.reward || 'heart' });
         } else if (b.type === 'brick' && player.big) {
-          sound.play('brickBreak'); shake = 5; score += 50;
+          sound.play('brickBreak'); shake = 5; score += 50; nhRumble(70, 0.3);
           burst(b.x + 25, b.y + 25, '#d9581a', 12, 240);
           blocks.splice(i, 1); continue;
         } else sound.play('block');
@@ -7317,6 +7327,49 @@ const NG25D = {
         }
         ctx.lineTo(W + 4, H + 4); ctx.closePath(); ctx.fill();
         ctx.globalAlpha = 1;
+      }
+      if (state === 'PLAYING' && enemies && player) {
+        const _blink = Math.sin(animClock * 18) > 0;
+        ctx.save();
+        ctx.lineWidth = 2;
+        enemies.forEach(e => {
+          if (!e || !e.alive) return;
+          const esx = e.x - camX;
+          let mx = null, my = null, mdir = 0;
+          if (e.aimT > 0) { mdir = e.spotDir || (player.x < e.x ? -1 : 1); mx = esx + mdir * 48; my = e.y - 48; }
+          else if (e.type === 'octopus' && e.smCd !== undefined && e.smCd < 0.4 && Math.hypot(player.x - e.x, player.y - e.y) < 490) { mdir = e.spotDir || (player.x < e.x ? -1 : 1); mx = esx + mdir * 38; my = e.y + 4; }
+          else if (e.type === 'dragon' && e.fireCd !== undefined && e.fireCd < 0.4 && Math.abs(player.x - e.x) < 620) { mdir = player.x < e.x ? -1 : 1; mx = esx + mdir * 52; my = groundY - 90; }
+          if (mx === null || mx < -60 || mx > W + 60 || my < -20 || my > H + 20) return;
+          ctx.strokeStyle = 'rgba(248,113,113,0.85)';
+          ctx.setLineDash([7, 6]);
+          ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + mdir * 135, my); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = _blink ? '#f87171' : '#fca5a5';
+          ctx.beginPath(); ctx.arc(mx, my, 6, 0, Math.PI * 2); ctx.fill();
+        });
+        enemies.forEach(e => {
+          if (!e || !e.alive) return;
+          const esx = e.x - camX;
+          if (esx > -30 && esx < W + 30) return;
+          if (Math.abs(e.x - player.x) > 1150) return;
+          const _left = esx < 0;
+          const ax = _left ? 22 : W - 22;
+          const ay = Math.max(70, Math.min(H - 70, NH.ey(e)));
+          const bob = Math.sin(animClock * 5 + e.x * 0.01) * 3;
+          ctx.fillStyle = 'rgba(220,38,38,0.85)';
+          ctx.beginPath();
+          if (_left) { ctx.moveTo(ax - 8, ay + bob); ctx.lineTo(ax + 10, ay - 8 + bob); ctx.lineTo(ax + 10, ay + 8 + bob); }
+          else { ctx.moveTo(ax + 8, ay + bob); ctx.lineTo(ax - 10, ay - 8 + bob); ctx.lineTo(ax - 10, ay + 8 + bob); }
+          ctx.closePath(); ctx.fill();
+        });
+        ctx.restore();
+      }
+      if (state === 'PLAYING' && player && player.hp > 0 && player.hp <= Math.max(2, (player.maxHp || 10) * 0.25)) {
+        const pa = 0.20 + 0.10 * Math.sin(animClock * 6);
+        const lg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.72);
+        lg.addColorStop(0, 'rgba(190,10,30,0)');
+        lg.addColorStop(1, 'rgba(190,10,30,' + pa.toFixed(3) + ')');
+        ctx.fillStyle = lg; ctx.fillRect(0, 0, W, H);
       }
       const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.42, W / 2, H / 2, Math.max(W, H) * 0.78);
       vg.addColorStop(0, 'rgba(0,0,0,0)');
