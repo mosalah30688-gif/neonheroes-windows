@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Neo Heroes: Worlds in Crisis — V2.5.3 (2.5D Depth)</title>
+<title>Neo Heroes: Worlds in Crisis — V2.5.4 (2.5D Depth)</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
 html, body {
@@ -4122,6 +4122,7 @@ NH.fire = () => {
   const st = wi.st, pl = player.powerLvl || 1, f = player.facing;
   let d = st.dmg * (player.firePower ? 1.6 : 1) * (pl === 3 ? 1.4 : pl === 2 ? 1.2 : 1) * (hero === 'shadow' ? 1.1 : 1);
   if (player.maxMp && player.mp >= player.maxMp) d *= 1.35;
+  if (player._chargedShot) d *= 1.8;
   d *= 1 + NH.skill('dmg'); if (NH_HEAVY[wi.fx]) d *= 1 + NH.skill('heavy');
   const cd = st.cd * (pl === 3 ? 0.82 : pl === 2 ? 0.9 : 1) * (1 - NH.skill('rate'));
   player.atkAnimT = 0.22; player.muzzleT = 0.08; player.recoil = 1; player.shootCd = cd;
@@ -5593,7 +5594,7 @@ function loadLevel(levelId, preview = false, keepProgress = false) {
   respawnX = 160; respawnY = groundY - 120;
   player = {
     x: respawnX, y: respawnY, w: 62, h: 108, vx: 0, vy: 0, facing: 1,
-    grounded: false, jumps: 2, coyote: 0, jbuf: 0, dash: 0, dashCd: 0, shootCd: 0,
+    grounded: false, jumps: 2, coyote: 0, jbuf: 0, dash: 0, dashCd: 0, shootCd: 0, charge: 0, heat: 0, ventT: 0, _chargedShot: false,
     hp: hr.maxHp, maxHp: hr.maxHp, mp: 0, maxMp: hr.maxMp || 100, mpRegen: 0, lives: prevLives, iframes: 0, weapon: prevWeapon,
     runT: 0, muzzleT: 0, recoil: 0, atkAnimT: 0, landSquash: 0, dustT: 0, wasGrounded: false,
     crouching: false, hurtTimer: 0, curFrame: 'idle',
@@ -5920,6 +5921,10 @@ function update(dt) {
   player.iframes = Math.max(0, player.iframes - dt);
   player.dashCd = Math.max(0, player.dashCd - dt);
   player.shootCd = Math.max(0, player.shootCd - dt);
+  player.ventT = Math.max(0, (player.ventT || 0) - dt);
+  { const _fhNow = keyDown(save.binds.shoot, ['KeyZ']) || mouseDown || touch.shoot;
+    if (_fhNow) { player.charge = Math.min(1, (player.charge || 0) + dt / 1.1); player.heat = Math.max(0, (player.heat || 0) - 20 * dt); }
+    else { player.charge = 0; player.heat = Math.max(0, (player.heat || 0) - 38 * dt); } }
   player.muzzleT = Math.max(0, player.muzzleT - dt);
   player.hurtTimer = Math.max(0, player.hurtTimer - dt);
   player.atkAnimT = Math.max(0, (player.atkAnimT || 0) - dt);
@@ -6415,8 +6420,18 @@ function update(dt) {
 
   if (NH.ready) { NH.tick(dt); if (state !== 'PLAYING') { just.clear(); return; } }
   // Shooting
-  if ((keyDown(save.binds.shoot, ['KeyZ']) || mouseDown || touch.shoot) && player.shootCd <= 0) {
+  if ((keyDown(save.binds.shoot, ['KeyZ']) || mouseDown || touch.shoot) && player.shootCd <= 0 && (player.ventT || 0) <= 0) {
+    const _chShot = (player.charge || 0) >= 1;
+    player._chargedShot = _chShot;
     firePlayerWeapon();
+    player._chargedShot = false;
+    if (_chShot) player.charge = 0;
+    player.heat = Math.min(100, (player.heat || 0) + 4 + (_chShot ? 10 : 0));
+    if (player.heat >= 100) {
+      player.ventT = 0.9; player.charge = 0;
+      burst(player.x + player.w / 2 + player.facing * 34, player.y + 30, '#e2e8f0', 12, 140);
+      sound.play('block');
+    }
   }
 
   // Enemies
@@ -7142,7 +7157,7 @@ function firePlayerWeapon() {
   const heroKey = player.hero || 'lightning';
   const wi = getHeroWeaponInfo(heroKey, player.weapon);
   const pl = player.powerLvl || 1;
-  const dmgBoost = (player.firePower ? 2.0 : 1.0) * (pl === 3 ? 1.5 : pl === 2 ? 1.25 : 1.0);
+  const dmgBoost = (player.firePower ? 2.0 : 1.0) * (pl === 3 ? 1.5 : pl === 2 ? 1.25 : 1.0) * (player._chargedShot ? 1.8 : 1.0);
   player.atkAnimT = 0.22; player.muzzleT = 0.08; player.recoil = 1.0;
   player.shootCd = wi.cd * (heroKey === 'shadow' ? 0.88 : 1.0) * (pl === 3 ? 0.78 : pl === 2 ? 0.88 : 1.0);
   const muzzle = getPlayerMuzzlePos();
@@ -7370,6 +7385,25 @@ const NG25D = {
         lg.addColorStop(0, 'rgba(190,10,30,0)');
         lg.addColorStop(1, 'rgba(190,10,30,' + pa.toFixed(3) + ')');
         ctx.fillStyle = lg; ctx.fillRect(0, 0, W, H);
+      }
+      if (state === 'PLAYING' && player && player.w !== undefined) {
+        const _hx = player.x - camX + (player.w || 28) / 2, _hy = (player.y || 0) - 16;
+        const _heat = player.heat || 0, _chg = player.charge || 0;
+        if (_heat > 3 || (player.ventT || 0) > 0 || _chg > 0.04) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(2,6,23,0.55)';
+          ctx.fillRect(_hx - 24, _hy - 6, 48, 6);
+          const _hf = Math.max(0, Math.min(1, _heat / 100));
+          ctx.fillStyle = (player.ventT || 0) > 0 ? (Math.sin(animClock * 24) > 0 ? '#ef4444' : '#7f1d1d') : (_hf > 0.66 ? '#ef4444' : _hf > 0.33 ? '#f59e0b' : '#22c55e');
+          if (_hf > 0) ctx.fillRect(_hx - 23, _hy - 5, 46 * _hf, 4);
+          if (_chg > 0.04) {
+            ctx.fillStyle = 'rgba(2,6,23,0.55)';
+            ctx.fillRect(_hx - 24, _hy + 3, 48, 4);
+            ctx.fillStyle = _chg >= 1 ? '#fde047' : '#facc15';
+            ctx.fillRect(_hx - 23, _hy + 4, 46 * Math.min(1, _chg), 2);
+          }
+          ctx.restore();
+        }
       }
       const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.42, W / 2, H / 2, Math.max(W, H) * 0.78);
       vg.addColorStop(0, 'rgba(0,0,0,0)');
