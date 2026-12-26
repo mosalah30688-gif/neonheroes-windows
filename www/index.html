@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Neo Heroes: Worlds in Crisis — V2.5.0 (2.5D Depth)</title>
+<title>Neo Heroes: Worlds in Crisis — V2.5.1 (2.5D Depth)</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
 html, body {
@@ -6940,6 +6940,7 @@ function update(dt) {
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i], _bt = !b.fp && NH.ready ? dt * NH.bulletTime(b) : dt; b.life -= _bt; b.x += b.vx * _bt; b.y += b.vy * _bt;
     if (b.life <= 0) { bullets.splice(i, 1); continue; }
+    if (b.sx === undefined) { b.sx = b.x; b.sy = b.y; } else if (b.life > 0) { const _mr = b.fp ? 560 : 460, _dx = b.x - b.sx, _dy = b.y - b.sy; if (_dx * _dx + _dy * _dy > _mr * _mr) b.life = 0; }
     if (b.fp) {
       if (!b.hitIds) b.hitIds = new Set();
       enemies.forEach((e, eIdx) => {
@@ -6983,15 +6984,7 @@ function update(dt) {
           const blk = blocks[bi];
           if (b.x >= blk.x && b.x <= blk.x + blk.w && b.y >= blk.y && b.y <= blk.y + blk.h) {
             if (blk.type === 'brick') {
-              sound.play('brickBreak'); score += 50; shake = Math.max(shake, 3);
-              for (let s = 0; s < 10; s++) {
-                particles.push({
-                  x: blk.x + 12 + Math.random() * 24, y: blk.y + 12 + Math.random() * 24,
-                  vx: (Math.random() - 0.5) * 320 + Math.sign(b.vx) * 60, vy: -160 - Math.random() * 240,
-                  col: s % 2 === 0 ? '#c84c0c' : '#fcbcb0', life: 0.65, max: 0.65, r: 5 + Math.random() * 3
-                });
-              }
-              blocks.splice(bi, 1);
+              burst(b.x, b.y, '#d97706', 5, 130); burst(b.x, b.y, '#fcbcb0', 3, 100); sound.play('block');
             } else if (blk.type === 'q' && !blk.used) {
               blk.used = true; blk.bounce = 1; sound.play('block');
               powerups.push({ x: blk.x + blk.w / 2, y: blk.y - 28, reward: blk.reward || 'mushroom' });
