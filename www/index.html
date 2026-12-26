@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Neo Heroes: Worlds in Crisis — V2.6.0 (2.5D Depth)</title>
+<title>Neo Heroes: Worlds in Crisis — V2.6.1 (2.5D Depth)</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
 html, body {
@@ -3098,7 +3098,8 @@ const DEFAULT_BINDS = {
   shoot: 'KeyJ',
   dash: 'ShiftLeft',
   prevW: 'KeyQ',
-  nextW: 'KeyE'
+  nextW: 'KeyE',
+  special: 'KeyU'
 };
 function defaultSave() {
   return {
@@ -3120,7 +3121,9 @@ function defaultSave() {
     ach240: {},               // V2.4.0 achievements unlocked
     kills240: 0, elite240: 0, // V2.4.0 lifetime counters
     tut240: false,            // V2.4.0 tutorial completed
-    ngPlus: 0                // V2.5.6 New Game+ cycle (0 = first run)
+    ngPlus: 0,               // V2.5.6 New Game+ cycle (0 = first run)
+    wTiers: {},              // V2.6.1 shop groundwork: classic weapon tiers {'hero:slot': 0..5}
+    abTiers: {}              // V2.6.1 shop groundwork: ability tiers {hero: 0..5}
   };
 }
 function loadSave() {
@@ -3138,6 +3141,8 @@ function loadSave() {
     s.kills240 = (parsed && parsed.kills240) || 0;
     s.elite240 = (parsed && parsed.elite240) || 0;
     s.tut240 = !!((parsed && parsed.tut240));
+    s.wTiers = (parsed && parsed.wTiers) || {};
+    s.abTiers = (parsed && parsed.abTiers) || {};
     if (!['easy', 'normal', 'hard'].includes(s.diff240)) s.diff240 = 'normal';
     return s;
   } catch (e) {
@@ -3372,7 +3377,7 @@ const I18N = {
     condTime: (t, p) => `Finish within ${p}s (${t}s)`,
     condNoDeath: 'Zero lives lost',
     condShards: (n) => `Star Shards ${n}/3`,
-    bindNames: { left: 'Move Left', right: 'Move Right', down: 'Crouch', jump: 'Jump', shoot: 'Shoot', dash: 'Dash', prevW: 'Prev Weapon', nextW: 'Next Weapon' },
+    bindNames: { left: 'Move Left', right: 'Move Right', down: 'Crouch', jump: 'Jump', shoot: 'Shoot', dash: 'Dash', prevW: 'Prev Weapon', nextW: 'Next Weapon', special: 'Special Ability' },
     heroes: {
       lightning: ['LIGHTNING', 'Balanced Rifle • 6 Guns'],
       shadow: ['SHADOW', 'Dual Blades • Fast Dash'],
@@ -3427,7 +3432,7 @@ const I18N = {
     condTime: (t, p) => `الإنهاء خلال ${p}ث (${t}ث)`,
     condNoDeath: 'دون خسارة حياة',
     condShards: (n) => `شظايا النجوم ${n}/3`,
-    bindNames: { left: 'تحرك يسار', right: 'تحرك يمين', down: 'انحناء', jump: 'قفز', shoot: 'إطلاق', dash: 'اندفاع', prevW: 'السلاح السابق', nextW: 'السلاح التالي' },
+    bindNames: { left: 'تحرك يسار', right: 'تحرك يمين', down: 'انحناء', jump: 'قفز', shoot: 'إطلاق', dash: 'اندفاع', prevW: 'السلاح السابق', nextW: 'السلاح التالي', special: 'قدرة خاصة' },
     heroes: {
       lightning: ['البرق', 'بندقية متوازنة • 6 أسلحة'],
       shadow: ['الظل', 'سيفان مزدوجان • داش سريع'],
@@ -3528,7 +3533,7 @@ if (tw) tw.addEventListener('touchstart', e => { e.preventDefault(); cycleWeapon
 
 // Gamepad API
 const gpPrev = {};
-const GP_MAP = [[0,'Space'],[2,'KeyJ'],[5,'ShiftLeft'],[4,'KeyQ'],[7,'KeyJ'],[9,'Escape'],[14,'ArrowLeft'],[15,'ArrowRight'],[13,'ArrowDown'],[12,'ArrowUp']];
+const GP_MAP = [[[3,'KeyU'],0,'Space'],[2,'KeyJ'],[5,'ShiftLeft'],[4,'KeyQ'],[7,'KeyJ'],[9,'Escape'],[14,'ArrowLeft'],[15,'ArrowRight'],[13,'ArrowDown'],[12,'ArrowUp']];
 window.addEventListener('gamepadconnected', () => showBanner(tr('ctrlOn'), 1800));
 window.addEventListener('gamepaddisconnected', () => { showBanner(tr('ctrlOff'), 1500); Object.keys(gpPrev).forEach(k => delete gpPrev[k]); });
 function pollGamepad() {
@@ -4194,8 +4199,92 @@ NH.blast = (x, y, r, dmg, src) => {
 NH.ey = (e) => (e.type === 'parakoopa' || e.type === 'bat' || e.type === 'octopus' || e.type === 'shark' || e.type === 'puffer_mob') ? e.y : e.y - (e.type === 'dragon' ? 76 : 34);
 
 // Direct damage that is not a bullet touching an enemy
+const SHOP_TIER_PRICES = [0, 120, 250, 450, 750, 1200]; // V2.6.1 coins to reach tier 1..5
+const SHOP_TIER_MAX = 5;
+const SHOP_CAPS = { dmgMul: 1.6, cdMulMin: 0.75, spdMul: 1.3, abCdMulMin: 0.7 }; // hard balance caps: upgrades never break difficulty
+const ABILITIES = {
+  lightning: { id: 'stormArc', icon: '⚡', cost: 35, cd: 6, dmg: 6 },
+  shadow:    { id: 'blink',    icon: '◐',  cost: 25, cd: 3.5, dist: 250 },
+  sage:      { id: 'renewal',  icon: '✚',  cost: 45, cd: 9, heal: 3 },
+  titan:     { id: 'seismic',  icon: '◎',  cost: 30, cd: 7, dmg: 5, radius: 260 }
+};
 NH.ngK = () => 1 + 0.35 * Math.min(5, save.ngPlus || 0); // V2.5.6 NG+ enemy toughness
 NH.ngSpd = () => 1 + 0.12 * Math.min(5, save.ngPlus || 0); // V2.5.6 NG+ enemy tempo
+NH.tierOfWeapon = (hero, slot) => (save.wTiers && save.wTiers[hero + ':' + slot]) || 0;
+NH.tierOfAbility = (hero) => (save.abTiers && save.abTiers[hero]) || 0;
+NH.tierPrice = (toTier) => (toTier >= 1 && toTier <= SHOP_TIER_MAX) ? SHOP_TIER_PRICES[toTier] : 0;
+NH._buyTier = (map, key) => {
+  const cur = map[key] || 0;
+  if (cur >= SHOP_TIER_MAX) return false;
+  const price = SHOP_TIER_PRICES[cur + 1];
+  if ((save.totalCoins || 0) < price) return false;
+  save.totalCoins -= price; map[key] = cur + 1; persistSave();
+  sound.play('coin');
+  return true;
+};
+NH.buyWeaponTier = (hero, slot) => NH._buyTier(save.wTiers, hero + ':' + slot);
+NH.buyAbilityTier = (hero) => NH._buyTier(save.abTiers, hero);
+NH.abilityStats = (hero) => {
+  const b = ABILITIES[hero] || ABILITIES.lightning;
+  const t = NH.tierOfAbility(hero);
+  const dmgMul = Math.min(SHOP_CAPS.dmgMul, 1 + 0.15 * t);
+  const cdMul = Math.max(SHOP_CAPS.abCdMulMin, 1 - 0.06 * t);
+  return { cost: b.cost, cd: b.cd * cdMul, dmg: (b.dmg || 0) * dmgMul, heal: b.heal ? Math.min(b.heal + 2, b.heal + 0.5 * t) : 0, dist: b.dist ? Math.min(b.dist + 60, b.dist + 15 * t) : 0, radius: b.radius || 0 };
+};
+NH.shopData = () => ({
+  prices: SHOP_TIER_PRICES.slice(), maxTier: SHOP_TIER_MAX, caps: SHOP_CAPS, coins: save.totalCoins || 0,
+  weapons: Object.keys(WEAPONS).map(slot => ({ slot, tiers: Object.keys(HERO_ROSTER).map(hero => { const t = NH.tierOfWeapon(hero, slot); return { hero, tier: t, price: NH.tierPrice(t + 1) }; }) })),
+  abilities: Object.keys(ABILITIES).map(hero => { const t = NH.tierOfAbility(hero); return { hero, id: ABILITIES[hero].id, tier: t, price: NH.tierPrice(t + 1), stats: NH.abilityStats(hero) }; })
+});
+NH.useAbility = (hero) => {
+  hero = hero || 'lightning';
+  const base = ABILITIES[hero]; if (!base) return false;
+  const st = NH.abilityStats(hero);
+  if ((player.abilityCd || 0) > 0) return false;
+  if ((player.mp || 0) < base.cost) { sound.play('block'); return false; }
+  const pc = NH.pc();
+  if (hero === 'shadow') {
+    const nx = Math.max(20, Math.min((curLevel ? curLevel.length - 80 : 99999) - player.w, player.x + player.facing * st.dist));
+    const ny = player.y;
+    for (const b of blocks) {
+      if (nx + player.w - 10 > b.x && nx + 10 < b.x + b.w && ny + player.h > b.y + 12 && ny < b.y + b.h - 10) { sound.play('block'); return false; }
+    }
+    burst(player.x + player.w / 2, player.y + player.h / 2, '#a78bfa', 14, 200);
+    player.x = nx;
+    burst(player.x + player.w / 2, player.y + player.h / 2, '#a78bfa', 14, 200);
+    player.iframes = Math.max(player.iframes, 0.35);
+    sound.play('powerup');
+  } else if (hero === 'sage') {
+    if (player.hp >= player.maxHp) { sound.play('block'); return false; }
+    player.hp = Math.min(player.maxHp, player.hp + st.heal);
+    burst(pc.x, pc.y, '#4ade80', 16, 180);
+    _blastWaves.push({ x: pc.x, y: pc.y, r: 8, maxR: 80, life: 0.4, maxLife: 0.4 });
+    sound.play('powerup');
+  } else if (hero === 'titan') {
+    shake = Math.max(shake, 11); nhRumble(230, 0.9);
+    _blastWaves.push({ x: pc.x, y: pc.y, r: 10, maxR: st.radius, life: 0.45, maxLife: 0.45 });
+    burst(pc.x, pc.y, '#facc15', 18, 260);
+    enemies.forEach(e => { if (e.alive) { const d = Math.hypot(e.x + (e.w || 24) / 2 - pc.x, NH.ey(e) - pc.y); if (d < st.radius) NH.damage(e, st.dmg * (1.15 - d / st.radius * 0.6), { pierceShield: true }); } });
+    if (boss && boss.alive && boss.active && Math.abs(boss.x - pc.x) < st.radius + 60) NH.hurtBoss(st.dmg * 0.9);
+    sound.play('boom');
+  } else {
+    let cx = pc.x, cy = pc.y; const done = new Set();
+    for (let i = 0; i < 4; i++) {
+      let best = null, bd = 460;
+      enemies.forEach(e => { if (!e.alive || done.has(e)) return; const d = Math.hypot(e.x + (e.w || 24) / 2 - cx, NH.ey(e) - cy); if (d < bd) { bd = d; best = e; } });
+      if (!best) break;
+      NH.zap(cx, cy, best.x + (best.w || 24) / 2, NH.ey(best), '#fde047');
+      NH.damage(best, st.dmg * (1 - i * 0.15), { pierceShield: true });
+      burst(best.x + (best.w || 24) / 2, NH.ey(best), '#fde047', 8, 200);
+      done.add(best); cx = best.x + (best.w || 24) / 2; cy = NH.ey(best);
+    }
+    if (boss && boss.alive && boss.active && Math.abs(boss.x - pc.x) < 520) { NH.zap(pc.x, pc.y, boss.x, boss.y - 80, '#fde047'); NH.hurtBoss(st.dmg * 0.8); }
+    sound.play('laser');
+  }
+  player.mp = Math.max(0, (player.mp || 0) - base.cost);
+  player.abilityCd = st.cd;
+  return true;
+};
 NH.damage = (e, dmg, o = {}) => {
   if (!e.alive || dmg <= 0) return;
   dmg /= NH.ngK();
@@ -5606,7 +5695,7 @@ function loadLevel(levelId, preview = false, keepProgress = false) {
   respawnX = 160; respawnY = groundY - 120;
   player = {
     x: respawnX, y: respawnY, w: 62, h: 108, vx: 0, vy: 0, facing: 1,
-    grounded: false, jumps: 2, coyote: 0, jbuf: 0, dash: 0, dashCd: 0, shootCd: 0, charge: 0, heat: 0, ventT: 0, _chargedShot: false, wallDir: 0, wallJumpT: 0, wallJumpDir: 0,
+    grounded: false, jumps: 2, coyote: 0, jbuf: 0, dash: 0, dashCd: 0, shootCd: 0, charge: 0, heat: 0, ventT: 0, _chargedShot: false, wallDir: 0, wallJumpT: 0, wallJumpDir: 0, abilityCd: 0,
     hp: hr.maxHp, maxHp: hr.maxHp, mp: 0, maxMp: hr.maxMp || 100, mpRegen: 0, lives: prevLives, iframes: 0, weapon: prevWeapon,
     runT: 0, muzzleT: 0, recoil: 0, atkAnimT: 0, landSquash: 0, dustT: 0, wasGrounded: false,
     crouching: false, hurtTimer: 0, curFrame: 'idle',
@@ -5935,6 +6024,7 @@ function update(dt) {
   player.dashCd = Math.max(0, player.dashCd - dt);
   player.shootCd = Math.max(0, player.shootCd - dt);
   player.wallJumpT = Math.max(0, (player.wallJumpT || 0) - dt);
+  player.abilityCd = Math.max(0, (player.abilityCd || 0) - dt);
   player.ventT = Math.max(0, (player.ventT || 0) - dt);
   { const _fhNow = keyDown(save.binds.shoot, ['KeyZ']) || mouseDown || touch.shoot;
     if (_fhNow) { player.charge = Math.min(1, (player.charge || 0) + dt / 1.1); player.heat = Math.max(0, (player.heat || 0) - 20 * dt); }
@@ -5965,6 +6055,7 @@ function update(dt) {
   if (keyJust(save.binds.dash, ['ShiftRight', 'KeyK']) && player.dashCd <= 0 && !NH.noDash && !(player.nhJam > 0)) {
     player.dash = hr.dashDur; player.dashCd = hr.dashCd * 0.80; player.vx = player.facing * (hr.dashSpd * 1.08);
   }
+  if (keyJust(save.binds.special, ['KeyU'])) NH.useAbility(player.hero || 'lightning');
 
   // Gravity & traction modified by Water / Ice / LowGrav
   const gravMult = (player.inWater ? 0.42 : curLevel.lowGrav ? 0.72 : 1.0) * NH.gravMul;
@@ -7184,9 +7275,10 @@ function firePlayerWeapon() {
   const heroKey = player.hero || 'lightning';
   const wi = getHeroWeaponInfo(heroKey, player.weapon);
   const pl = player.powerLvl || 1;
-  const dmgBoost = (player.firePower ? 2.0 : 1.0) * (pl === 3 ? 1.5 : pl === 2 ? 1.25 : 1.0) * (player._chargedShot ? 1.8 : 1.0);
+  const _wt2 = NH.tierOfWeapon(heroKey, player.weapon);
+  const dmgBoost = (player.firePower ? 2.0 : 1.0) * (pl === 3 ? 1.5 : pl === 2 ? 1.25 : 1.0) * (player._chargedShot ? 1.8 : 1.0) * Math.min(SHOP_CAPS.dmgMul, 1 + 0.12 * _wt2);
   player.atkAnimT = 0.22; player.muzzleT = 0.08; player.recoil = 1.0;
-  player.shootCd = wi.cd * (heroKey === 'shadow' ? 0.88 : 1.0) * (pl === 3 ? 0.78 : pl === 2 ? 0.88 : 1.0);
+  player.shootCd = wi.cd * (heroKey === 'shadow' ? 0.88 : 1.0) * (pl === 3 ? 0.78 : pl === 2 ? 0.88 : 1.0) * Math.max(SHOP_CAPS.cdMulMin, 1 - 0.05 * _wt2);
   const muzzle = getPlayerMuzzlePos();
   const mx = muzzle.x, my = muzzle.y;
   const col = pl === 3 ? '#fde047' : wi.col;
@@ -7435,6 +7527,29 @@ const NG25D = {
             ctx.fillRect(_hx - 24, _hy + 3, 48, 4);
             ctx.fillStyle = _chg >= 1 ? '#fde047' : '#facc15';
             ctx.fillRect(_hx - 23, _hy + 4, 46 * Math.min(1, _chg), 2);
+          }
+          ctx.restore();
+        }
+      }
+      if (state === 'PLAYING' && player && player.w !== undefined) {
+        const _ab = ABILITIES[player.hero || 'lightning'];
+        if (_ab) {
+          const _bx = player.x - camX + (player.w || 28) / 2 - 46, _by = (player.y || 0) - 22;
+          const _fullCd = NH.abilityStats(player.hero || 'lightning').cd || 1;
+          const _cdF = Math.max(0, Math.min(1, (player.abilityCd || 0) / _fullCd));
+          const _noMp = (player.mp || 0) < _ab.cost;
+          ctx.save();
+          ctx.fillStyle = 'rgba(2,6,23,0.55)';
+          ctx.beginPath(); ctx.arc(_bx, _by, 13, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = _cdF > 0 ? 'rgba(148,163,184,0.7)' : (_noMp ? 'rgba(248,113,113,0.85)' : '#facc15');
+          ctx.lineWidth = 2; ctx.stroke();
+          ctx.fillStyle = _cdF > 0 ? 'rgba(226,232,240,0.55)' : '#ffffff';
+          ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(_ab.icon, _bx, _by + 1);
+          ctx.textBaseline = 'alphabetic';
+          if (_cdF > 0) {
+            ctx.fillStyle = 'rgba(2,6,23,0.62)';
+            ctx.beginPath(); ctx.moveTo(_bx, _by); ctx.arc(_bx, _by, 13, -Math.PI / 2, -Math.PI / 2 + _cdF * Math.PI * 2); ctx.closePath(); ctx.fill();
           }
           ctx.restore();
         }
